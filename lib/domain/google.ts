@@ -88,7 +88,11 @@ export function hotelFromGoogle(p: GooglePlace, centre: Coordinates): Hotel | nu
 
 /** Budget and mid-price chains people book on road trips. */
 const BUDGET_BRANDS =
-  /\b(days inn|super ?8|motel ?6|red roof|la quinta|holiday inn( express)?|hampton inn|comfort (inn|suites)|quality inn|best western|microtel|baymont|econo ?lodge|sleep inn|fairfield|country inn|americas best value|america's best value|extended stay|candlewood|travelodge|rodeway|studio 6|wingate|ramada|knights inn|howard johnson|motel|inn express|tru by hilton|home2|avid hotel|spark by hilton|cobblestone|americinn|drury)\b/i
+  /\b(days inn|super ?8|red roof|la quinta|holiday inn( express)?|hampton inn|comfort (inn|suites)|quality inn|best western|microtel|baymont|econo ?lodge|sleep inn|fairfield|country inn|americas best value|america's best value|candlewood|travelodge|rodeway|wingate|ramada|knights inn|howard johnson|inn express|tru by hilton|home2|avid hotel|spark by hilton|cobblestone|americinn|drury)\b/i
+
+/** Motels and extended-stay chains are never suggested. */
+const UNWANTED = /\b(motel|motor inn|motor lodge|extended stay|studio 6|woodspring|intown suites|suburban studios|crossland|hometowne studios|siegel suites|my place hotel)\b/i
+export const isUnwantedHotel = (h: Pick<Hotel, 'name'>) => UNWANTED.test(h.name)
 
 export const isBudgetHotel = (h: Pick<Hotel, 'name' | 'priceLevel'>) => (h.priceLevel != null && h.priceLevel <= 2) || BUDGET_BRANDS.test(h.name)
 
@@ -99,8 +103,10 @@ export type HotelPreference = 'budget' | 'rated'
  * - budget (default): cheaper first — price level $/$$ and budget chains (Days Inn, Holiday Inn
  *   Express, Hampton…), decently rated (≥ 3.3 with ≥ 30 reviews when known), never $$$$.
  * - rated: best rated first (≥ 4 with ≥ 50 reviews when known).
+ * Motels and extended-stay places are left out either way.
  */
-export function pickHotels(list: Hotel[], max = 4, pref: HotelPreference = 'budget'): Hotel[] {
+export function pickHotels(all: Hotel[], max = 4, pref: HotelPreference = 'budget'): Hotel[] {
+  const list = all.filter((h) => !isUnwantedHotel(h))
   if (pref === 'budget') {
     const ok = list.filter((h) => (h.priceLevel ?? 0) < 4 && (h.rating == null || (h.rating >= 3.3 && (h.reviews ?? 0) >= 30)))
     const pool = ok.length ? ok : list

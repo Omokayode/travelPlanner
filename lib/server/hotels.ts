@@ -4,7 +4,7 @@
 import 'server-only'
 import type { Coordinates } from '@/lib/types'
 import prisma from '@/lib/db'
-import { isBudgetHotel, pickHotels, type Hotel, type HotelPreference } from '@/lib/domain/google'
+import { isBudgetHotel, isUnwantedHotel, pickHotels, type Hotel, type HotelPreference } from '@/lib/domain/google'
 import { googleHotels } from '@/lib/server/google'
 import { poisNear } from '@/lib/server/poiCache'
 
@@ -43,8 +43,8 @@ export async function hotelsNear(at: Coordinates, max = 4, fallback?: Coordinate
   } catch (err) {
     console.error('Google hotels failed, using OpenStreetMap', err instanceof Error ? err.message : err)
   }
-  let found = await osmHotels(at, 6000)
-  if (found.length < 2 && fallback) found = dedupe([...found, ...(await osmHotels(fallback, 12000))])
+  let found = (await osmHotels(at, 6000)).filter((h) => !isUnwantedHotel(h))
+  if (found.length < 2 && fallback) found = dedupe([...found, ...(await osmHotels(fallback, 12000))]).filter((h) => !isUnwantedHotel(h))
   // OpenStreetMap has no prices: for budget, known budget chains go first
   if (budget) found = [...found.filter((h) => isBudgetHotel(h)), ...found.filter((h) => !isBudgetHotel(h))]
   return found.slice(0, max)

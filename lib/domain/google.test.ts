@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bookingUrl, hotelFromGoogle, isBudgetHotel, matchRating, moneyToNumber, pickHotels, tollFromRoute, type Hotel } from './google'
+import { bookingUrl, hotelFromGoogle, isBudgetHotel, isUnwantedHotel, matchRating, moneyToNumber, pickHotels, tollFromRoute, type Hotel } from './google'
 
 describe('tollFromRoute', () => {
   it('no tollInfo means no tolls', () => expect(tollFromRoute({ travelAdvisory: {} })).toBe(0))
@@ -43,6 +43,12 @@ describe('hotels', () => {
     expect(names.slice(0, 3).sort()).toEqual(['Days Inn by Wyndham', 'Hampton Inn Downtown', 'Holiday Inn Express & Suites'])
     expect(names).not.toContain('Ritz-Carlton')
     expect(names).not.toContain('Sketchy Motor Lodge')
+  })
+  it('never suggests motels or extended-stay places', () => {
+    const list = [h('Motel 6 Phoenix', 4, 900), h('Extended Stay America - Tempe', 4, 900), h('WoodSpring Suites', 4, 900), h('Days Inn', 4, 900)]
+    expect(pickHotels(list).map((x) => x.name)).toEqual(['Days Inn'])
+    expect(pickHotels(list, 4, 'rated').map((x) => x.name)).toEqual(['Days Inn'])
+    expect(isUnwantedHotel({ name: 'Holiday Inn Express' })).toBe(false)
   })
   it('isBudgetHotel', () => {
     expect(isBudgetHotel({ name: 'Super 8 by Wyndham Phoenix' })).toBe(true)

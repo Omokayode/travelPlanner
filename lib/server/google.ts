@@ -91,15 +91,16 @@ export async function routeTolls(a: Coordinates, b: Coordinates, keys?: GoogleKe
   }
 }
 
-async function searchNearby(key: string, at: Coordinates, radiusM: number, types: string[], max = 20): Promise<GooglePlace[]> {
+async function searchNearby(key: string, at: Coordinates, radiusM: number, types: string[], max = 20, rank: 'POPULARITY' | 'DISTANCE' = 'POPULARITY'): Promise<GooglePlace[]> {
   const data = await post<{ places?: GooglePlace[] }>(
     'https://places.googleapis.com/v1/places:searchNearby',
     key,
     'places.id,places.displayName,places.location,places.formattedAddress,places.rating,places.userRatingCount,places.priceLevel,places.googleMapsUri',
     {
       includedTypes: types,
+      excludedTypes: types.includes('lodging') || types.includes('hotel') ? ['motel', 'extended_stay_hotel'] : undefined,
       maxResultCount: Math.min(20, max),
-      rankPreference: 'POPULARITY',
+      rankPreference: rank,
       locationRestriction: { circle: { center: { latitude: at.lat, longitude: at.lng }, radius: Math.min(50_000, radiusM) } },
     },
   )
@@ -108,7 +109,8 @@ async function searchNearby(key: string, at: Coordinates, radiusM: number, types
 
 /**
  * Hotels near a point (Google), or null when there is no server key. "Popular" lodging leans
- * upscale, so for budget suggestions motels and extended-stay places are asked for as well.
+ * upscale, so for budget suggestions the hotels are also asked for by distance (more of the
+ * everyday chains near the centre).
  */
 export async function googleHotels(at: Coordinates, radiusM = 5000, budget = false): Promise<Hotel[] | null> {
   const k = await googleKeys()
@@ -117,7 +119,7 @@ export async function googleHotels(at: Coordinates, radiusM = 5000, budget = fal
   return remember(id, 6 * 3600_000, async () => {
     const lists = await Promise.all([
       searchNearby(k.serverKey!, at, radiusM, ['lodging']),
-      ...(budget ? [searchNearby(k.serverKey!, at, radiusM, ['motel', 'extended_stay_hotel', 'inn']).catch(() => [])] : []),
+      ...(budget ? [searchNearby(k.serverKey!, at, radiusM, ['hotel'], 20, 'DISTANCE').catch(() => [])] : []),
     ])
     return lists.flat().map((p) => hotelFromGoogle(p, at)).filter((h): h is Hotel => !!h)
   })

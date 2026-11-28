@@ -9,7 +9,7 @@
     { "key": "historic", "values": ["monument", "memorial", "castle", "fort", "ruins", "archaeological_site", "building", "church", "lighthouse", "battlefield", "manor", "ship"], "category": "historical", "group": "sights" },
     { "key": "leisure", "values": ["park", "garden"], "category": "park", "group": "sights" },
     { "key": "natural", "values": ["peak", "waterfall", "cave_entrance", "arch", "beach"], "category": "scenic", "group": "sights" },
-    { "key": "tourism", "values": ["hotel", "motel", "guest_house", "hostel"], "category": "lodging", "group": "food" },
+    { "key": "tourism", "values": ["hotel", "guest_house", "hostel"], "category": "lodging", "group": "food" },
     { "key": "amenity", "values": ["cafe"], "category": "coffee", "group": "food" },
     { "key": "amenity", "values": ["restaurant", "fast_food", "food_court", "ice_cream"], "category": "food", "group": "food" },
     { "key": "amenity", "values": ["bar", "pub", "nightclub", "biergarten"], "category": "nightlife", "group": "food" },
