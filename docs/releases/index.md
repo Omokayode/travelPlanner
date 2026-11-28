@@ -1,0 +1,24 @@
+# Release notes
+
+What changed in each version, newest first. Versions follow `major.minor.patch`: a new minor
+version adds features, a patch fixes something. Each page lists what's new, what was fixed, and
+anything to do when upgrading (database changes run by themselves when the container starts).
+
+| Version | Date | Highlights |
+|---|---|---|
+| [1.10.1](1.10.1.md) | 2026-11-28 | Map style switch works on phones |
+| [1.10.0](1.10.0.md) | 2026-11-28 | AI arranges the days, book-direct and Airbnb/Vrbo links, budget from the trip |
+| [1.9.2](1.9.2.md) | 2026-11-28 | AI planning no longer times out behind a proxy |
+| [1.9.1](1.9.1.md) | 2026-11-28 | Budget-first hotel suggestions |
+| [1.9.0](1.9.0.md) | 2026-11-28 | Map styles, real tolls, hotels, local place cache |
+| [1.8.0](1.8.0.md) | 2026-11-28 | Plan a trip from an outline, optional AI |
+| [1.7.0](1.7.0.md) | 2026-11-27 | Days as ordered places, new trip page |
+| [1.6.1](1.6.1.md) | 2026-11-27 | Old storage columns removed |
+| [1.6.0](1.6.0.md) | 2026-11-27 | Themes, phone layout, world map, share links |
+| [1.5.0](1.5.0.md) | 2026-11-27 | Real database tables, receipts as files |
+| [1.4.0](1.4.0.md) | 2026-11-27 | Shared logic, date bug fixed, tests and CI |
+| [1.3.2](1.3.2.md) | 2026-11-27 | Immich v3 photos |
+| [1.3.1](1.3.1.md) | 2026-11-27 | Safer password script |
+| [1.3.0](1.3.0.md) | 2026-11-27 | Login and security hardening |
+| [1.2.0](1.2.0.md) | 2026-11-27 | Housekeeping |
+| [Before 1.2](before-1.2.md) | – 2026-04 | The original app |

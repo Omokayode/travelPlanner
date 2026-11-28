@@ -5,6 +5,8 @@ an ordered list of places (cities, sights, restaurants, hotels…), and the app 
 from one place to the next (drive or walk routed on the map; flights and trains as entered). Around that sit fuel and toll costs,
 lodging, a packing list, a budget with expenses, weather and photos from Immich.
 
+**Release notes:** https://omokayode.github.io/travelPlanner/releases/ (source in [`docs/releases/`](docs/releases/)).
+
 ## Features
 
 - Trips made of days, legs (drive, flight, train…) and stops; fuel and toll prices (real tolls
@@ -126,7 +128,7 @@ are kept, unused, until a later release removes them).
 Set `OLLAMA_URL` (e.g. `http://ollama-host:11434`) and optionally `OLLAMA_MODEL` (default
 `qwen2.5:3b`; Settings → AI picks another installed model). The model only turns a request
 written in plain words into a route outline (start, cities and nights, interests, pace) using
-Ollama's structured output; plain facts in the words ("from Milwaukee", "one-way", interest words)
+Ollama's structured output; plain facts in the words ("from Denver", "one-way", interest words)
 override it. Places always come from Wikipedia (`nearcoord:` search per interest + geosearch,
 classified by each article's short description) and OpenStreetMap — never from the model, so they
 exist. Dates in the words ("mid December", "Dec 18", "early March") set the start date.
@@ -199,12 +201,18 @@ matched to days by the date they were taken; you can also pick an album per trip
 
 ## Releasing
 
-`./deploy.sh [patch|minor|major]` builds the image, tags it with the next version and `latest`, and
-pushes it to Docker Hub (`omokayj/travelplanner`). The current version is kept in `.docker-version`
-(not committed).
+Each version gets release notes in `docs/releases/<version>.md` in the same change that bumps
+`package.json` — see [docs/releasing.md](docs/releasing.md). Pushing to `main` publishes them to the
+docs site (GitHub Pages, `.github/workflows/docs.yml`).
+
+To ship: back up the database, build the image on the server from the tagged source
+(`docker build -t omokayj/travelplanner:<version> .`), set the tag in `docker-compose.yml` and
+`docker compose up -d travelplanner` — database changes run on start. Rollback: the previous tag
+(plus the backup if the schema changed). `./deploy.sh` (build + push to Docker Hub) is the older
+way and no longer used for the live server.
 
 ## Known limitations
 
-- Toll estimates are rough (about $0.04/mile); accurate tolls need a paid API.
+- Without a Google key, tolls are a rough estimate (about $0.04/mile, marked "est.").
 - The public OSRM and Overpass servers are rate-limited; if suggestions come back empty, try again.
 - One shared password, no per-person accounts.

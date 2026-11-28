@@ -51,3 +51,6 @@ playwright-report/
 
 # Geofabrik downloads and the region list for scripts/poi-refresh.sh
 /osm/
+
+# MkDocs build output
+/site/

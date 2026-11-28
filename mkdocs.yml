@@ -1,0 +1,60 @@
+site_name: Trip by JKBLabs
+site_description: Self-hosted trip planner — release notes and docs
+site_url: https://omokayode.github.io/travelPlanner/
+repo_url: https://github.com/Omokayode/travelPlanner
+repo_name: Omokayode/travelPlanner
+edit_uri: edit/main/docs/
+copyright: Trip by JKBLabs
+
+theme:
+  name: material
+  icon:
+    logo: material/compass-outline
+  favicon: assets/favicon-32x32.png
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: amber
+      toggle: { icon: material/weather-night, name: Dark mode }
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: amber
+      toggle: { icon: material/weather-sunny, name: Light mode }
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.indexes
+    - search.highlight
+    - content.code.copy
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc: { permalink: true }
+  - pymdownx.details
+  - pymdownx.superfences
+
+nav:
+  - Home: index.md
+  - Release notes:
+      - releases/index.md
+      - "1.10.1": releases/1.10.1.md
+      - "1.10.0": releases/1.10.0.md
+      - "1.9.2": releases/1.9.2.md
+      - "1.9.1": releases/1.9.1.md
+      - "1.9.0": releases/1.9.0.md
+      - "1.8.0": releases/1.8.0.md
+      - "1.7.0": releases/1.7.0.md
+      - "1.6.1": releases/1.6.1.md
+      - "1.6.0": releases/1.6.0.md
+      - "1.5.0": releases/1.5.0.md
+      - "1.4.0": releases/1.4.0.md
+      - "1.3.2": releases/1.3.2.md
+      - "1.3.1": releases/1.3.1.md
+      - "1.3.0": releases/1.3.0.md
+      - "1.2.0": releases/1.2.0.md
+      - "Before 1.2": releases/before-1.2.md
+  - Writing a release: releasing.md
