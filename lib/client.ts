@@ -32,6 +32,45 @@ export async function api<T = unknown>(url: string, method: Method = 'GET', body
   return data as T
 }
 
+/**
+ * POST to an API that answers with JSON lines ({"progress"}…, then {[key]: result} or {"error"}),
+ * calling onProgress for each progress line. Returns the result; throws ApiError on failure.
+ */
+export async function streamApi<T>(url: string, body: unknown, key: string, onProgress?: (msg: string) => void): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server — check your connection')
+  }
+  if (res.status === 401 && typeof window !== 'undefined') {
+    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`
+  }
+  if (!res.ok || !res.body) {
+    const data = await res.json().catch(() => null)
+    throw new ApiError(res.status, (data as { error?: string } | null)?.error || `Request failed (${res.status})`)
+  }
+  const reader = res.body.getReader()
+  const dec = new TextDecoder()
+  let buf = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (value) buf += dec.decode(value, { stream: !done })
+    let nl
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl).trim()
+      buf = buf.slice(nl + 1)
+      if (!line) continue
+      const msg = JSON.parse(line) as Record<string, unknown>
+      if (typeof msg.error === 'string') throw new ApiError(502, msg.error)
+      if (key in msg) return msg[key] as T
+      if (typeof msg.progress === 'string') onProgress?.(msg.progress)
+    }
+    if (done) break
+  }
+  throw new ApiError(502, 'The answer was cut off — try again')
+}
+
 // ── toasts ────────────────────────────────────────────────────────────────────
 export interface ToastMessage {
   id: number

@@ -13,7 +13,7 @@ import type { Place, Vehicle } from '@/lib/types'
 import { PLACE_ICONS } from '@/lib/types'
 import type { TripOutline } from '@/lib/domain/plan'
 import { addDays, todayLocal } from '@/lib/domain/dates'
-import { api, reportError, toast } from '@/lib/client'
+import { api, reportError, streamApi, toast } from '@/lib/client'
 
 interface DraftDay {
   dayNumber: number
@@ -77,7 +77,8 @@ export default function Planner({ ai, aiModel, homeCity, vehicles, withAi, onCan
   const understand = async () => {
     setThinking(true)
     try {
-      const o = await api<TripOutline>('/api/plan/understand', 'POST', { text })
+      setProgress('')
+      const o = await streamApi<TripOutline>('/api/plan/understand', { text }, 'outline', setProgress)
       setOutline({ ...o, stays: o.stays.length ? o.stays : blankOutline().stays })
       if (o.startDate) setStartDate(o.startDate)
       setStep('route')
@@ -94,34 +95,10 @@ export default function Planner({ ai, aiModel, homeCity, vehicles, withAi, onCan
     setStep('building')
     setProgress('Starting…')
     try {
-      const res = await fetch('/api/plan/draft', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ outline, startDate }),
-      })
-      if (!res.ok || !res.body) throw new Error((await res.json().catch(() => null))?.error || 'Could not build the trip')
-      const reader = res.body.getReader()
-      const dec = new TextDecoder()
-      let buf = ''
-      for (;;) {
-        const { value, done } = await reader.read()
-        if (done) break
-        buf += dec.decode(value, { stream: true })
-        let nl
-        while ((nl = buf.indexOf('\n')) >= 0) {
-          const line = buf.slice(0, nl).trim()
-          buf = buf.slice(nl + 1)
-          if (!line) continue
-          const msg = JSON.parse(line) as { progress?: string; draft?: Draft; error?: string }
-          if (msg.progress) setProgress(msg.progress)
-          if (msg.error) throw new Error(msg.error)
-          if (msg.draft) {
-            setDraft(msg.draft)
-            setHotelPick((msg.draft.stays || []).map(() => -1))
-            setStep('preview')
-          }
-        }
-      }
+      const d = await streamApi<Draft>('/api/plan/draft', { outline, startDate }, 'draft', setProgress)
+      setDraft(d)
+      setHotelPick((d.stays || []).map(() => -1))
+      setStep('preview')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not build the trip')
       setStep('route')
@@ -203,7 +180,7 @@ export default function Planner({ ai, aiModel, homeCity, vehicles, withAi, onCan
             </button>
             <button type="button" onClick={understand} disabled={thinking || text.trim().length < 3} className="tp-btn-primary">
               {thinking ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-              {thinking ? 'Reading… (can take a minute)' : 'Plan it'}
+              {thinking ? progress || 'Reading… (can take a minute)' : 'Plan it'}
             </button>
           </div>
         </section>
