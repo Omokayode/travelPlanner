@@ -106,14 +106,21 @@ async function searchNearby(key: string, at: Coordinates, radiusM: number, types
   return data.places || []
 }
 
-/** Hotels near a point (Google), or null when there is no server key. */
-export async function googleHotels(at: Coordinates, radiusM = 5000): Promise<Hotel[] | null> {
+/**
+ * Hotels near a point (Google), or null when there is no server key. "Popular" lodging leans
+ * upscale, so for budget suggestions motels and extended-stay places are asked for as well.
+ */
+export async function googleHotels(at: Coordinates, radiusM = 5000, budget = false): Promise<Hotel[] | null> {
   const k = await googleKeys()
   if (!k.serverKey) return null
-  const id = `hotels:${at.lat.toFixed(3)},${at.lng.toFixed(3)}:${radiusM}`
-  return remember(id, 6 * 3600_000, async () =>
-    (await searchNearby(k.serverKey!, at, radiusM, ['lodging'])).map((p) => hotelFromGoogle(p, at)).filter((h): h is Hotel => !!h),
-  )
+  const id = `hotels:${at.lat.toFixed(3)},${at.lng.toFixed(3)}:${radiusM}:${budget ? 'b' : 'r'}`
+  return remember(id, 6 * 3600_000, async () => {
+    const lists = await Promise.all([
+      searchNearby(k.serverKey!, at, radiusM, ['lodging']),
+      ...(budget ? [searchNearby(k.serverKey!, at, radiusM, ['motel', 'extended_stay_hotel', 'inn']).catch(() => [])] : []),
+    ])
+    return lists.flat().map((p) => hotelFromGoogle(p, at)).filter((h): h is Hotel => !!h)
+  })
 }
 
 /** Popular sights near a point with their Google rating (for ranking only; kept in memory). */

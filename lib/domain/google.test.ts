@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bookingUrl, hotelFromGoogle, matchRating, moneyToNumber, pickHotels, tollFromRoute, type Hotel } from './google'
+import { bookingUrl, hotelFromGoogle, isBudgetHotel, matchRating, moneyToNumber, pickHotels, tollFromRoute, type Hotel } from './google'
 
 describe('tollFromRoute', () => {
   it('no tollInfo means no tolls', () => expect(tollFromRoute({ travelAdvisory: {} })).toBe(0))
@@ -28,7 +28,26 @@ describe('hotels', () => {
   })
   it('keeps good, well-reviewed ones, best first', () => {
     const list = [h('Meh', 3.6, 900), h('Few reviews', 4.9, 12), h('Great', 4.6, 2000, 2), h('Good', 4.2, 300, 0.5)]
-    expect(pickHotels(list).map((x) => x.name)).toEqual(['Great', 'Good'])
+    expect(pickHotels(list, 4, 'rated').map((x) => x.name)).toEqual(['Great', 'Good'])
+  })
+  it('budget first: cheap and budget chains before upscale, never $$$$', () => {
+    const list = [
+      { ...h('Ritz-Carlton', 4.8, 3000), priceLevel: 4 },
+      { ...h('Fancy Boutique', 4.7, 1500), priceLevel: 3 },
+      h('Days Inn by Wyndham', 3.6, 800),
+      { ...h('Holiday Inn Express & Suites', 4.2, 1200), priceLevel: 2 },
+      h('Hampton Inn Downtown', 4.4, 900, 2),
+      h('Sketchy Motor Lodge', 2.4, 300),
+    ]
+    const names = pickHotels(list, 4).map((x) => x.name)
+    expect(names.slice(0, 3).sort()).toEqual(['Days Inn by Wyndham', 'Hampton Inn Downtown', 'Holiday Inn Express & Suites'])
+    expect(names).not.toContain('Ritz-Carlton')
+    expect(names).not.toContain('Sketchy Motor Lodge')
+  })
+  it('isBudgetHotel', () => {
+    expect(isBudgetHotel({ name: 'Super 8 by Wyndham Phoenix' })).toBe(true)
+    expect(isBudgetHotel({ name: 'Arizona Biltmore', priceLevel: 4 })).toBe(false)
+    expect(isBudgetHotel({ name: 'Some Hotel', priceLevel: 1 })).toBe(true)
   })
   it('without ratings (OpenStreetMap) keeps what there is', () => {
     expect(pickHotels([{ ...h('A'), source: 'osm' }, { ...h('B'), source: 'osm' }])).toHaveLength(2)

@@ -3,7 +3,8 @@
 // each suggestion links to a booking search with the dates filled in.
 import 'server-only'
 import type { Coordinates } from '@/lib/types'
-import { pickHotels, type Hotel } from '@/lib/domain/google'
+import prisma from '@/lib/db'
+import { isBudgetHotel, pickHotels, type Hotel, type HotelPreference } from '@/lib/domain/google'
 import { googleHotels } from '@/lib/server/google'
 import { poisNear } from '@/lib/server/poiCache'
 
@@ -24,19 +25,28 @@ function dedupe(list: Hotel[]): Hotel[] {
  * Hotels near `at` (the middle of the day's places). If that finds too few — e.g. the places are
  * out in a state park — look again around `fallback` (the city centre), a little wider.
  */
+export async function hotelPreference(): Promise<HotelPreference> {
+  const s = await prisma.appSettings.findUnique({ where: { id: 'singleton' }, select: { hotelPreference: true } }).catch(() => null)
+  return s?.hotelPreference === 'rated' ? 'rated' : 'budget'
+}
+
 export async function hotelsNear(at: Coordinates, max = 4, fallback?: Coordinates): Promise<Hotel[]> {
+  const pref = await hotelPreference()
+  const budget = pref === 'budget'
   try {
-    const g = await googleHotels(at, 5000)
-    if (g && g.length >= 2) return pickHotels(dedupe(g), max)
+    const g = await googleHotels(at, 5000, budget)
+    if (g && g.length >= 2) return pickHotels(dedupe(g), max, pref)
     if (g && fallback) {
-      const more = (await googleHotels(fallback, 10000)) || []
-      if (g.length + more.length) return pickHotels(dedupe([...g, ...more]), max)
+      const more = (await googleHotels(fallback, 10000, budget)) || []
+      if (g.length + more.length) return pickHotels(dedupe([...g, ...more]), max, pref)
     }
   } catch (err) {
     console.error('Google hotels failed, using OpenStreetMap', err instanceof Error ? err.message : err)
   }
   let found = await osmHotels(at, 6000)
   if (found.length < 2 && fallback) found = dedupe([...found, ...(await osmHotels(fallback, 12000))])
+  // OpenStreetMap has no prices: for budget, known budget chains go first
+  if (budget) found = [...found.filter((h) => isBudgetHotel(h)), ...found.filter((h) => !isBudgetHotel(h))]
   return found.slice(0, max)
 }
 

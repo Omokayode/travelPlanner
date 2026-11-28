@@ -10,6 +10,7 @@ import { TOLL_PASSES } from '@/lib/domain/google'
 export interface MapsSettingsValue {
   mapStyle?: string | null
   tollPass?: string | null
+  hotelPreference?: string | null
   googleServerKeySet?: boolean
   googleMapsKeySet?: boolean
   poiCache?: { areas: number; pois: number } | null
@@ -18,6 +19,7 @@ export interface MapsSettingsValue {
 export type MapsPatch = {
   mapStyle?: string | null
   tollPass?: string | null
+  hotelPreference?: string | null
   googleServerKey?: string
   clearGoogleServerKey?: boolean
   googleMapsKey?: string
@@ -89,6 +91,14 @@ export default function MapsSettings({ value, onSave }: { value: MapsSettingsVal
             ? 'Drives over 10 miles get their toll price from Google; use "Recalculate" on a drive to update an old one.'
             : 'Without a Google key, tolls are a rough estimate from the distance.'}
         </p>
+      </div>
+
+      <div className="space-y-1">
+        <label className="tp-label" htmlFor="hotel-pref">Hotel suggestions</label>
+        <select id="hotel-pref" className="tp-input" value={value.hotelPreference || 'budget'} onChange={(e) => onSave({ hotelPreference: e.target.value })}>
+          <option value="budget">Budget first (Days Inn, Holiday Inn Express, Hampton…)</option>
+          <option value="rated">Best rated first</option>
+        </select>
       </div>
 
       {value.poiCache && (

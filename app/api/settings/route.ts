@@ -49,6 +49,7 @@ const settingsInput = z
     googleMapsKey: z.string().trim().max(200).regex(/^[\w-]*$/, 'not a Google API key').optional(),
     clearGoogleMapsKey: z.boolean().optional(),
     mapStyle: z.enum(MAP_STYLE_IDS).nullable().optional(),
+    hotelPreference: z.enum(['budget', 'rated']).nullable().optional(),
     tollPass: z
       .string()
       .refine((v) => v === '' || TOLL_PASSES.some((t) => t.id === v), 'unknown toll pass')

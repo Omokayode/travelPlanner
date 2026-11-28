@@ -78,6 +78,8 @@ model AppSettings {
   mapStyle        String?
   /// toll pass for Google toll prices, e.g. US_IL_I_PASS; null = cash/plate rates
   tollPass        String?
+  /// hotel suggestions: "budget" (default when null) or "rated"
+  hotelPreference String?
   updatedAt       DateTime @updatedAt
 }
 
