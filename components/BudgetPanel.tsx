@@ -5,7 +5,7 @@ import { api, reportError, toast } from '@/lib/client'
 import Lightbox from '@/components/ui/Lightbox'
 import { Plus, Trash2, Edit2, X, Check, Camera, Loader2, Receipt } from 'lucide-react'
 import { Expense, ExpenseCategory, EXPENSE_CATEGORY_ICONS, EXPENSE_CATEGORY_COLORS, Trip } from '@/lib/types'
-import { tripStats } from '@/lib/domain/trip'
+import { proposedFromTrip, type ProposedItem } from '@/lib/domain/budget'
 import { todayLocal } from '@/lib/domain/dates'
 import clsx from 'clsx'
 
@@ -13,15 +13,6 @@ interface Props {
   tripId: string
   trip?: Trip          // for auto-pulling proposed items
   filterDayId?: string
-}
-
-interface ProposedItem {
-  id: string
-  label: string
-  category: ExpenseCategory
-  amount: number
-  source: 'manual' | 'fuel' | 'tolls' | 'lodging' | 'auto'
-  notes?: string
 }
 
 const CATEGORIES: ExpenseCategory[] = ['fuel', 'food', 'accommodation', 'activities', 'transport', 'shopping', 'tolls', 'misc']
@@ -44,24 +35,6 @@ const emptyForm = (): ExpenseForm => ({
   date: todayLocal(), // not toISOString(): that is UTC, i.e. tomorrow in the evening in the US
   notes: '', receipt: null, paymentMethod: '',
 })
-
-// Derive proposed items from trip segments and lodgings
-function deriveProposed(trip?: Trip): ProposedItem[] {
-  if (!trip) return []
-  const items: ProposedItem[] = []
-
-  const { totalFuelCost, totalTollCost } = tripStats(trip)
-  if (totalFuelCost > 0) items.push({ id: 'auto-fuel', label: 'Fuel (from route)', category: 'fuel', amount: totalFuelCost, source: 'fuel' })
-  if (totalTollCost > 0) items.push({ id: 'auto-tolls', label: 'Tolls (estimated)', category: 'tolls', amount: totalTollCost, source: 'tolls' })
-
-  for (const lodging of trip.lodgings || []) {
-    if (lodging.cost) {
-      items.push({ id: `lodging-${lodging.id}`, label: lodging.name, category: 'accommodation', amount: lodging.cost, source: 'lodging' })
-    }
-  }
-
-  return items
-}
 
 export default function BudgetPanel({ tripId, trip, filterDayId }: Props) {
   const [mode, setMode] = useState<PanelMode>('proposed')
@@ -95,7 +68,7 @@ export default function BudgetPanel({ tripId, trip, filterDayId }: Props) {
   }, [tripId])
 
   // Auto items (fuel, tolls, lodging) always follow the current trip; manual ones are saved.
-  const proposedItems = useMemo(() => [...deriveProposed(trip), ...manualItems], [trip, manualItems])
+  const proposedItems = useMemo(() => [...proposedFromTrip(trip), ...manualItems], [trip, manualItems])
 
   const saveProposed = async (items: ProposedItem[]) => {
     const before = manualItems
@@ -243,8 +216,11 @@ export default function BudgetPanel({ tripId, trip, filterDayId }: Props) {
                 <div className="text-xs text-ink/30">{CATEGORY_LABELS[item.category]}
                   {item.source !== 'manual' && <span className="ml-1 text-accent/50">· auto</span>}
                 </div>
+                {item.notes && <div className="text-xs text-warn">{item.notes}</div>}
               </div>
-              <div className="text-ink font-medium">${item.amount.toFixed(2)}</div>
+              <div className={clsx('font-medium', item.amount ? 'text-ink' : 'text-ink-3')}>
+                {item.amount ? `$${item.amount.toFixed(2)}` : '—'}
+              </div>
               {item.source === 'manual' && (
                 <button onClick={() => removeProposedItem(item.id)} className="text-ink/20 hover:text-danger">
                   <Trash2 className="w-3.5 h-3.5" />

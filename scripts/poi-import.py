@@ -87,10 +87,16 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("pbf")
     ap.add_argument("--key", required=True, help="area key, e.g. geofabrik:wisconsin")
+    ap.add_argument("--index-file", help="keep node locations in this file instead of RAM (big states on a small box)")
     args = ap.parse_args()
 
     h = Handler()
-    h.apply_file(args.pbf, locations=True, idx="flex_mem")
+    idx = f"sparse_file_array,{args.index_file}" if args.index_file else "flex_mem"
+    try:
+        h.apply_file(args.pbf, locations=True, idx=idx)
+    finally:
+        if args.index_file and os.path.exists(args.index_file):
+            os.remove(args.index_file)
     if not h.rows:
         sys.exit("no places found in that file")
 

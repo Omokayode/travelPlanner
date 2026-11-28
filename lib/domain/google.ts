@@ -47,6 +47,8 @@ export interface Hotel {
   /** 1 (cheap) … 4 (very expensive) */
   priceLevel?: number
   mapsUrl?: string
+  /** the hotel's own website (Google or OpenStreetMap), when known */
+  website?: string
   source: 'google' | 'osm'
   /** miles from the centre it was looked up for */
   miles: number
@@ -68,6 +70,7 @@ export interface GooglePlace {
   userRatingCount?: number
   priceLevel?: string
   googleMapsUri?: string
+  websiteUri?: string
 }
 
 export function hotelFromGoogle(p: GooglePlace, centre: Coordinates): Hotel | null {
@@ -81,6 +84,7 @@ export function hotelFromGoogle(p: GooglePlace, centre: Coordinates): Hotel | nu
     reviews: p.userRatingCount,
     priceLevel: p.priceLevel ? PRICE_LEVELS[p.priceLevel] : undefined,
     mapsUrl: p.googleMapsUri,
+    website: p.websiteUri && /^https?:\/\//.test(p.websiteUri) ? p.websiteUri : undefined,
     source: 'google',
     miles: Math.round(haversineMiles(centre, coords) * 10) / 10,
   }

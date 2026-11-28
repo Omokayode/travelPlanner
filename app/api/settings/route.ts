@@ -50,6 +50,7 @@ const settingsInput = z
     clearGoogleMapsKey: z.boolean().optional(),
     mapStyle: z.enum(MAP_STYLE_IDS).nullable().optional(),
     hotelPreference: z.enum(['budget', 'rated']).nullable().optional(),
+    aiArrangeDays: z.boolean().optional(),
     tollPass: z
       .string()
       .refine((v) => v === '' || TOLL_PASSES.some((t) => t.id === v), 'unknown toll pass')

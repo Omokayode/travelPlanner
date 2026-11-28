@@ -95,7 +95,7 @@ async function searchNearby(key: string, at: Coordinates, radiusM: number, types
   const data = await post<{ places?: GooglePlace[] }>(
     'https://places.googleapis.com/v1/places:searchNearby',
     key,
-    'places.id,places.displayName,places.location,places.formattedAddress,places.rating,places.userRatingCount,places.priceLevel,places.googleMapsUri',
+    'places.id,places.displayName,places.location,places.formattedAddress,places.rating,places.userRatingCount,places.priceLevel,places.googleMapsUri,places.websiteUri',
     {
       includedTypes: types,
       excludedTypes: types.includes('lodging') || types.includes('hotel') ? ['motel', 'extended_stay_hotel'] : undefined,

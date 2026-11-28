@@ -249,20 +249,19 @@ export default function Planner({ ai, aiModel, homeCity, vehicles, withAi, onCan
               </li>
             ))}
           </ol>
-          {(draft.stays || []).some((st) => st.hotels.length) && (
+          {(draft.stays || []).length > 0 && (
             <section className="space-y-3">
               <h2 className="text-lg font-semibold text-ink">Where to stay</h2>
-              {(draft.stays || []).map((st, i) =>
-                st.hotels.length ? (
+              {(draft.stays || []).map((st, i) => (
                   <div key={`${st.city}-${st.checkIn}`} className="tp-card space-y-2">
                     <div className="text-sm font-medium text-ink">
                       {st.city} · {format(parseISO(st.checkIn), 'MMM d')} – {format(parseISO(st.checkOut), 'MMM d')}
                     </div>
-                    <HotelList hotels={st.hotels} name={`stay-${i}`} selected={hotelPick[i] ?? -1}
-                      onSelect={(n) => setHotelPick((p) => p.map((x, j) => (j === i ? n : x)))} />
+                    <HotelList hotels={st.hotels} name={`stay-${i}`} selected={st.hotels.length ? hotelPick[i] ?? -1 : undefined}
+                      onSelect={st.hotels.length ? (n) => setHotelPick((p) => p.map((x, j) => (j === i ? n : x))) : undefined}
+                      stay={{ city: st.city, state: st.state, checkIn: st.checkIn, checkOut: st.checkOut }} />
                   </div>
-                ) : null,
-              )}
+              ))}
             </section>
           )}
           <div className="flex justify-between gap-3">

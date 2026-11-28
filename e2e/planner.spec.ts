@@ -40,6 +40,7 @@ test('plan by cities: route → days with places → trip', async ({ page }) => 
   const firstHotel = page.getByRole('radio', { name: /^Stay at / }).first()
   await expect(firstHotel).toBeVisible()
   await expect(page.getByRole('link', { name: /Check prices/ }).first()).toHaveAttribute('href', /checkin=2026-12-18.*checkout=2026-12-20|checkout=2026-12-20.*checkin=2026-12-18/)
+  await expect(page.getByRole('link', { name: 'Airbnb' }).first()).toHaveAttribute('href', /airbnb\.com\/s\/Chicago--IL\/homes\?checkin=2026-12-18&checkout=2026-12-20/)
   await firstHotel.check()
 
   await page.getByRole('button', { name: 'Create trip' }).click()

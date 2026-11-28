@@ -5,11 +5,16 @@ import { v4 as uuidv4 } from 'uuid'
 import type { Coordinates, Place, PlaceCategory, TripType } from '@/lib/types'
 import { addDays } from '@/lib/domain/dates'
 import { haversineMiles } from '@/lib/domain/geo'
-import { cityText, layoutDays, orderByDistance, pickForDays, rankCandidates, type PlanCity, type TripOutline } from '@/lib/domain/plan'
+import { cityText, layoutDays, orderByDistance, pickForDays, rankCandidates, validateAiDays, type PlanCity, type TripOutline } from '@/lib/domain/plan'
 import { nearbyPlaces, searchPlaces, type Attraction } from '@/lib/osm'
 import { bookingUrl, matchRating, type Hotel } from '@/lib/domain/google'
 import { googleRatings } from '@/lib/server/google'
 import { hotelsNear } from '@/lib/server/hotels'
+import { ollamaUrl, pickDaysWithAi } from '@/lib/server/ai'
+import prisma from '@/lib/db'
+
+/** Most places the AI is shown per city (keeps the prompt small enough for a CPU). */
+const AI_CANDIDATES = 40
 
 export interface DraftDay {
   dayNumber: number
@@ -88,14 +93,16 @@ export async function buildDraft(outline: TripOutline, startDate: string, progre
 
   // 3. real places around each city, shared over that city's days
   const picks = new Map<number, (Attraction & { coords: Coordinates })[]>()
-  const byCity = new Map<string, { city: PlanCity; days: { dayNumber: number; slots: number }[] }>()
+  const byCity = new Map<string, { city: PlanCity; days: { dayNumber: number; slots: number; travel: boolean }[] }>()
   for (const d of layout) {
     if (!d.slots) continue
     const k = key(d.city)
     const entry = byCity.get(k) ?? { city: d.city, days: [] }
-    entry.days.push({ dayNumber: d.dayNumber, slots: d.slots })
+    entry.days.push({ dayNumber: d.dayNumber, slots: d.slots, travel: !!d.from })
     byCity.set(k, entry)
   }
+  const settings = await prisma.appSettings.findUnique({ where: { id: 'singleton' }, select: { aiArrangeDays: true } }).catch(() => null)
+  const useAi = !!settings?.aiArrangeDays && !!ollamaUrl()
   for (const { city, days } of Array.from(byCity.values())) {
     progress(`Finding places in ${city.name}…`)
     let found: Attraction[] = []
@@ -118,7 +125,20 @@ export async function buildDraft(outline: TripOutline, startDate: string, progre
         })
       }
       const ranked = rankCandidates(found.map((a) => ({ ...a, coords: a.location.coords })), o.interests)
-      pickForDays(ranked, days.map((d) => d.slots)).forEach((list, i) => picks.set(days[i].dayNumber, list))
+      const slots = days.map((d) => d.slots)
+      let chosen: typeof ranked[] | null = null
+      if (useAi) {
+        progress(`AI is arranging the ${city.name} days…`)
+        const shown = ranked.slice(0, AI_CANDIDATES)
+        try {
+          const answer = await pickDaysWithAi(city.name, days, shown, o.interests, o.pace)
+          chosen = validateAiDays(answer, shown, ranked, slots)
+          if (!chosen) notes.push(`The AI's plan for ${city.name} didn't fit, so the usual picks were used.`)
+        } catch (err) {
+          notes.push(`The AI couldn't arrange ${city.name} (${err instanceof Error ? err.message : 'error'}), so the usual picks were used.`)
+        }
+      }
+      ;(chosen ?? pickForDays(ranked, slots)).forEach((list, i) => picks.set(days[i].dayNumber, list))
     } else if (!notes.some((n) => n.includes(city.name))) {
       notes.push(`No sights found near ${city.name} — add your own.`)
     }

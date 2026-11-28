@@ -1,12 +1,13 @@
-// lib/server/ai.ts — optional AI through Ollama (self-hosted). Only used to read a trip request
-// written in plain words into an outline; places always come from OpenStreetMap, never the model.
+// lib/server/ai.ts — optional AI through Ollama (self-hosted). Reads a trip request written in
+// plain words into an outline, and (if switched on) arranges each day from a list of real places.
+// Places always come from OpenStreetMap — the model only chooses among them, never invents any.
 //
 //   OLLAMA_URL    e.g. http://100.81.70.42:11434 (server-side only; Ollama has no login, keep it private)
 //   OLLAMA_MODEL  default model (Settings → AI can choose another installed one)
 import 'server-only'
 import { z } from 'zod'
 import prisma from '@/lib/db'
-import { INTERESTS, hintsFromText, type TripOutline } from '@/lib/domain/plan'
+import { INTERESTS, dateFromWords, hintsFromText, type Interest, type Pace, type TripOutline } from '@/lib/domain/plan'
 
 export const DEFAULT_MODEL = process.env.OLLAMA_MODEL || 'qwen2.5:3b'
 
@@ -37,9 +38,22 @@ export async function listModels(): Promise<{ name: string; sizeGb: number }[] |
 }
 
 /** One chat turn that must answer with JSON matching `schema` (Ollama structured outputs). */
-async function chatJson(schema: object, system: string, user: string, timeoutMs = 180_000): Promise<unknown> {
+/**
+ * Request settings per model. Qwen3 "hybrid" models think out loud unless told not to (slow on a
+ * CPU, and it breaks JSON answers); the -instruct builds never think. Low temperature for facts.
+ */
+export function modelOptions(model: string): { think?: boolean; options: Record<string, number> } {
+  const small = /:(0\.5|1|1\.5|2|3)b/.test(model)
+  return {
+    ...(/^qwen3/.test(model) && !/instruct/.test(model) ? { think: false } : {}),
+    options: { num_ctx: small ? 4096 : 8192, temperature: 0.2, top_p: 0.8, top_k: 20 },
+  }
+}
+
+async function chatJson(schema: object, system: string, user: string, timeoutMs = 180_000, keepAlive?: string): Promise<unknown> {
   const base = ollamaUrl()
   if (!base) throw new AiError('AI is not set up (OLLAMA_URL)')
+  const model = await aiModel()
   let res: Response
   try {
     res = await fetch(`${base}/api/chat`, {
@@ -48,10 +62,11 @@ async function chatJson(schema: object, system: string, user: string, timeoutMs 
       cache: 'no-store',
       signal: AbortSignal.timeout(timeoutMs),
       body: JSON.stringify({
-        model: await aiModel(),
+        model,
         stream: false,
         format: schema,
-        options: { temperature: 0.2 },
+        ...modelOptions(model),
+        ...(keepAlive ? { keep_alive: keepAlive } : {}),
         messages: [
           { role: 'system', content: system },
           { role: 'user', content: user },
@@ -139,9 +154,75 @@ export async function readTripRequest(text: string, today: string, homeCity?: st
       .filter((s) => s.city.trim() && s.city.trim().toLowerCase() !== start.name.toLowerCase())
       .map((s) => ({ city: { name: s.city.trim(), state: s.state?.trim() || undefined }, nights: s.nights })),
     returnHome: !hints.oneWay,
-    startDate: raw.startDate && /^\d{4}-\d{2}-\d{2}$/.test(raw.startDate) && raw.startDate >= today ? raw.startDate : undefined,
+    // a date in the words ("mid December", "Dec 18") beats the model's guess; else the model's
+    startDate: dateFromWords(text, today) ?? (raw.startDate && /^\d{4}-\d{2}-\d{2}$/.test(raw.startDate) && raw.startDate >= today ? raw.startDate : undefined),
     interests: interests.length ? interests : ['sights', 'food'],
     pace: raw.pace,
     mode: raw.mode,
   }
+}
+
+export interface DayToFill {
+  dayNumber: number
+  /** arrival/travel days have fewer slots and less time */
+  travel: boolean
+  slots: number
+}
+
+export interface AiCandidate {
+  name: string
+  category: string
+  known?: boolean
+}
+
+/**
+ * Let the model share a city's real places over its days. Answers place numbers per day; the
+ * JSON schema only allows numbers from the list, and the caller still checks the answer
+ * (validateAiDays) and falls back to the rule-based picks if it is unusable.
+ */
+export async function pickDaysWithAi(
+  city: string,
+  days: DayToFill[],
+  candidates: AiCandidate[],
+  interests: Interest[],
+  pace: Pace,
+  timeoutMs = 150_000,
+): Promise<number[][]> {
+  const ids = candidates.map((_, i) => i)
+  const schema = {
+    type: 'object',
+    properties: {
+      days: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            day: { type: 'integer', enum: days.map((d) => d.dayNumber) },
+            places: { type: 'array', items: { type: 'integer', enum: ids } },
+          },
+          required: ['day', 'places'],
+        },
+      },
+    },
+    required: ['days'],
+  }
+  const system = [
+    'You plan sightseeing days for a trip. Answer with JSON only.',
+    'Choose places ONLY by their number from the list. Never repeat a place.',
+    'Each day gets at most the number of places it asks for.',
+    'Put places that are near each other on the same day where you can (similar areas, a park next to a museum).',
+    'At most one restaurant or cafe per day. Mix kinds of places: not all museums or all parks on one day.',
+    'Prefer well-known places and places that match the interests. Skip places that seem minor or odd for a visitor.',
+  ].join('\n')
+  const user = [
+    `City: ${city}. Interests: ${interests.join(', ')}. Pace: ${pace}.`,
+    'Days:',
+    ...days.map((d) => `- day ${d.dayNumber}: ${d.slots} places${d.travel ? ' (arrival day, keep it light)' : ''}`),
+    'Places:',
+    ...candidates.map((c, i) => `${i}. ${c.name} (${c.category}${c.known ? ', well known' : ''})`),
+  ].join('\n')
+  const answer = z
+    .object({ days: z.array(z.object({ day: z.number(), places: z.array(z.number()) })).catch([]) })
+    .parse(await chatJson(schema, system, user, timeoutMs, '5m'))
+  return days.map((d) => answer.days.find((x) => x.day === d.dayNumber)?.places ?? [])
 }

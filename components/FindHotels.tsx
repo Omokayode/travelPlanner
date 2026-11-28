@@ -102,6 +102,7 @@ export default function FindHotels({ trip, onAdd, onClose }: { trip: Trip; onAdd
       {hotels && (
         <HotelList
           hotels={hotels}
+          stay={{ city: where?.city || where?.name || '', state: where?.state, checkIn, checkOut }}
           onAdd={async (h) => {
             const ok = await onAdd({
               id: uuidv4(),

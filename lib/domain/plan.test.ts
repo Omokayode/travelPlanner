@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hintsFromText, layoutDays, orderByDistance, pickForDays, rankCandidates, totalNights, type Candidate, type TripOutline } from './plan'
+import { dateFromWords, hintsFromText, layoutDays, orderByDistance, pickForDays, rankCandidates, totalNights, validateAiDays, type Candidate, type TripOutline } from './plan'
 
 const city = (name: string, lat = 0, lng = 0) => ({ name, state: 'X', coords: { lat, lng } })
 const outline = (p: Partial<TripOutline> = {}): TripOutline => ({
@@ -74,5 +74,40 @@ describe('hintsFromText', () => {
     expect(hintsFromText('one-way from Saint Paul, Minnesota to Denver').start).toEqual({ name: 'Saint Paul', state: 'Minnesota' })
     expect(hintsFromText('one-way to Denver').oneWay).toBe(true)
     expect(hintsFromText('a week in Chicago').start).toBeUndefined()
+  })
+})
+
+describe('dateFromWords', () => {
+  const today = '2026-11-28'
+  it('reads month phrases', () => {
+    expect(dateFromWords('5 days in Arizona in mid December from Milwaukee', today)).toBe('2026-12-15')
+    expect(dateFromWords('early March road trip', today)).toBe('2027-03-05')
+    expect(dateFromWords('end of May', today)).toBe('2027-05-22')
+    expect(dateFromWords('a week in October', today)).toBe('2027-10-01')
+  })
+  it('reads day + month both ways, next year when already past', () => {
+    expect(dateFromWords('leaving Dec 18', today)).toBe('2026-12-18')
+    expect(dateFromWords('from the 3rd of January', today)).toBe('2027-01-03')
+    expect(dateFromWords('November 2nd', today)).toBe('2027-11-02')
+  })
+  it('nothing when there is no date', () => {
+    expect(dateFromWords('long weekend in Chicago, back home Sunday', today)).toBeUndefined()
+    expect(dateFromWords('may be fun', today)).toBeUndefined()
+  })
+})
+
+describe('validateAiDays', () => {
+  const c = (name: string, category: Candidate['category'] = 'museum'): Candidate => ({ name, category, coords: { lat: 0, lng: 0 } })
+  const list = [c('A'), c('B', 'park'), c('Cafe', 'coffee'), c('Diner', 'food'), c('E', 'historical'), c('F', 'park')]
+  it('keeps a good answer and tops up short days', () => {
+    const days = validateAiDays([[0, 1], [4]], list, list, [2, 2])!
+    expect(days.map((d) => d.map((x) => x.name))).toEqual([['A', 'B'], ['E', 'Cafe']])
+  })
+  it('drops unknown ids, repeats, extra places and a second meal', () => {
+    const days = validateAiDays([[0, 0, 99, 2, 3, 1, 4]], list, list, [3])!
+    expect(days[0].map((x) => x.name)).toEqual(['A', 'Cafe', 'B'])
+  })
+  it('null when too little is usable', () => {
+    expect(validateAiDays([[99], []], list, list, [3, 3])).toBeNull()
   })
 })

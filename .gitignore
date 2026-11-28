@@ -48,3 +48,6 @@ coverage/
 # Playwright
 test-results/
 playwright-report/
+
+# Geofabrik downloads and the region list for scripts/poi-refresh.sh
+/osm/

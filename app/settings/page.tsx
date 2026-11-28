@@ -24,6 +24,7 @@ interface AppSettings {
   savedVehicles?: Vehicle[]
   homeCity?: string | null
   aiModel?: string | null
+  aiArrangeDays?: boolean
 }
 type AllSettings = AppSettings & MapsSettingsValue
 
@@ -164,7 +165,7 @@ export default function SettingsPage() {
           <p className="text-ink-3 text-xs">Where your trips start from. It isn&apos;t counted as a city visited.</p>
         </section>
 
-        <AiSettings onSave={(patch: { aiModel: string | null }) => save(patch)} />
+        <AiSettings onSave={(patch) => save(patch)} />
 
         <MapsSettings value={settings} onSave={(patch) => save(patch)} />
 

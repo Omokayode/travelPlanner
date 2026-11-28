@@ -61,6 +61,7 @@ async function osmHotels(at: Coordinates, radiusM: number): Promise<Hotel[]> {
         name: p.name,
         coords: p.coords,
         address: [p.tags['addr:housenumber'], p.tags['addr:street']].filter(Boolean).join(' ') || undefined,
+        website: p.tags.website && /^https?:\/\//.test(p.tags.website) ? p.tags.website : undefined,
         source: 'osm' as const,
         miles: Math.round(p.miles * 10) / 10,
       },

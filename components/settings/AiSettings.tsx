@@ -9,9 +9,12 @@ interface Status {
   reachable: boolean
   model: string
   models: { name: string; sizeGb: number }[]
+  arrangeDays: boolean
 }
 
-export default function AiSettings({ onSave }: { onSave: (patch: { aiModel: string | null }) => void }) {
+type Patch = { aiModel?: string | null; aiArrangeDays?: boolean }
+
+export default function AiSettings({ onSave }: { onSave: (patch: Patch) => void }) {
   const [s, setS] = useState<Status | null>(null)
   useEffect(() => {
     fetch('/api/ai/status')
@@ -51,9 +54,27 @@ export default function AiSettings({ onSave }: { onSave: (patch: { aiModel: stri
             {!s.models.some((m) => m.name === s.model) && <option value={s.model}>{s.model} (not installed)</option>}
           </select>
           <p className="text-ink-3 text-xs">
-            The AI only reads what you type into a route (cities, nights, interests); places come from Wikipedia and
+            The AI reads what you type into a route (cities, nights, interests); places always come from Wikipedia and
             OpenStreetMap. Small models are fast; bigger ones follow instructions better but take longer.
           </p>
+          <label className="flex items-start gap-2 text-sm text-ink cursor-pointer">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={s.arrangeDays}
+              onChange={(e) => {
+                setS({ ...s, arrangeDays: e.target.checked })
+                onSave({ aiArrangeDays: e.target.checked })
+              }}
+            />
+            <span>
+              Let the AI arrange the days
+              <span className="block text-ink-3 text-xs">
+                It picks each day&apos;s places from the real ones found (nearby places together, a mix of kinds). Adds
+                about a minute per city; if it is slow or gets it wrong, the usual picks are used.
+              </span>
+            </span>
+          </label>
         </>
       )}
     </section>

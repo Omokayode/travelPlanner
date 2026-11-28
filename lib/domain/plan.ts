@@ -220,3 +220,78 @@ export function hintsFromText(text: string): { start?: PlanCity; oneWay: boolean
     interests: INTEREST_WORDS.filter(([re]) => re.test(text)).map(([, i]) => i),
   }
 }
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/**
+ * A start date read from the words, for when the AI leaves it out: "mid December" → the 15th,
+ * "early March" → the 5th, "late/end of May" → the 22nd, "Dec 18" / "18th December" → that day,
+ * "in October" → the 1st. Always the next such date from `today` (YYYY-MM-DD).
+ */
+export function dateFromWords(text: string, today: string): string | undefined {
+  const month = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b\\.?'
+  const t = text.toLowerCase()
+  let m: RegExpExecArray | null
+  let mon = -1
+  let day = 1
+  if ((m = new RegExp(`\\b${month}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b`).exec(t))) {
+    mon = MONTHS.indexOf(m[1].slice(0, 3))
+    day = Number(m[2])
+  } else if ((m = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${month}`).exec(t))) {
+    mon = MONTHS.indexOf(m[2].slice(0, 3))
+    day = Number(m[1])
+  } else if ((m = new RegExp(`\\b(early|beginning of|start of|mid|middle of|late|end of)[- ]+${month}`).exec(t))) {
+    mon = MONTHS.indexOf(m[2].slice(0, 3))
+    day = /early|beginning|start/.test(m[1]) ? 5 : /mid/.test(m[1]) ? 15 : 22
+  } else if ((m = new RegExp(`\\b(?:in|during|this|next|for)\\s+${month}`).exec(t))) {
+    mon = MONTHS.indexOf(m[1].slice(0, 3))
+  }
+  if (mon < 0 || day < 1 || day > 31) return undefined
+  let year = Number(today.slice(0, 4))
+  const make = (y: number) => {
+    const last = new Date(Date.UTC(y, mon + 1, 0)).getUTCDate()
+    return `${y}-${pad(mon + 1)}-${pad(Math.min(day, last))}`
+  }
+  let d = make(year)
+  if (d < today) d = make(++year)
+  return d
+}
+
+/**
+ * Check the AI's choice of places per day (indexes into `candidates`): unknown or repeated
+ * places, more than the day's slots and more than one meal a day are dropped; days left short
+ * are topped up from the rule-based ranking. null when the answer is too thin to use.
+ */
+export function validateAiDays<T extends Candidate>(answer: number[][], candidates: T[], ranked: T[], slotsPerDay: number[]): T[][] | null {
+  const used = new Set<T>()
+  let kept = 0
+  const days = slotsPerDay.map((slots, d) => {
+    const day: T[] = []
+    let meals = 0
+    for (const id of answer[d] || []) {
+      const c = Number.isInteger(id) ? candidates[id] : undefined
+      if (!c || used.has(c) || day.length >= slots) continue
+      if (isFood(c) && meals >= 1) continue
+      used.add(c)
+      if (isFood(c)) meals++
+      day.push(c)
+    }
+    kept += day.length
+    return day
+  })
+  const wanted = slotsPerDay.reduce((n, s) => n + s, 0)
+  if (!wanted || kept < Math.ceil(wanted / 2)) return null
+  // top up short days with the best unused places
+  return days.map((day, d) => {
+    let meals = day.filter(isFood).length
+    for (const c of ranked) {
+      if (day.length >= slotsPerDay[d]) break
+      if (used.has(c) || (isFood(c) && meals >= 1)) continue
+      used.add(c)
+      if (isFood(c)) meals++
+      day.push(c)
+    }
+    return day
+  })
+}

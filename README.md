@@ -129,8 +129,21 @@ written in plain words into a route outline (start, cities and nights, interests
 Ollama's structured output; plain facts in the words ("from Milwaukee", "one-way", interest words)
 override it. Places always come from Wikipedia (`nearcoord:` search per interest + geosearch,
 classified by each article's short description) and OpenStreetMap — never from the model, so they
-exist. Without `OLLAMA_URL`, “Plan by cities” works the same way minus the text box. Ollama has
-no login: keep it on a private network.
+exist. Dates in the words ("mid December", "Dec 18", "early March") set the start date.
+
+**AI arranges the days** (Settings → AI, off by default): the model gets each city's best ~40
+real places as a numbered list and shares them over the days (nearby places together, a mix of
+kinds, one meal a day). The JSON schema only allows numbers from the list; the answer is checked
+(repeats, too many, extra meals) and short days are topped up — if it is unusable or slow, the
+rule-based picks are used and the draft says so. Adds about a minute per city on a CPU.
+
+Request settings per model: `num_ctx` 8192 (4096 for ≤3B), temperature 0.2, top_p 0.8, top_k 20;
+Qwen3 hybrid models get `think: false` (the `-instruct-2507` builds never think). On a 4-core ARM
+box (2026-11-28): qwen2.5:3b ~15 s per request, ~2 min for a two-city draft; qwen3:4b-instruct
+better picks, ~2.5 min; qwen3:8b too slow (>3 min per request).
+Without `OLLAMA_URL`, “Plan by cities” works the same way minus the text box. Ollama has
+no login: keep it on a private network. Slow answers stream progress lines (every 15 s) so a
+proxy such as Cloudflare (100 s limit) doesn't cut them off.
 
 ## Maps, tolls, hotels and the place cache
 
@@ -144,11 +157,21 @@ no login: keep it on a private network.
   map tiles. Without keys tolls are a per-mile estimate (marked "est.") and hotels come from
   OpenStreetMap. Google content is never stored. Set daily quota caps in Google Cloud.
 - **Hotels**: the planner suggests a few per city you sleep in (pick one or decide later); the
-  Lodging tab has **Find hotels**. "Check prices" opens Booking.com with your dates.
+  Lodging tab has **Find hotels**. Budget-first by default (Settings → Hotel suggestions); motels
+  and extended-stay places are never suggested. Each hotel links to **Check prices** (Booking.com)
+  and **Book direct**: for Hilton, Marriott, IHG, Hyatt, Choice and Wyndham hotels the chain's own
+  site opens with your dates filled in (its hotels around that city); other hotels link to their
+  website. Every stay also links to **Airbnb** and **Vrbo** searches for the same nights (neither
+  offers a public search API, so there are no listings or prices in the app).
 - **Place cache**: OpenStreetMap places (sights, food, hotels…) are fetched from Overpass once per
   ~30 km area and kept 30 days in the `Poi` table. For regions you visit often, load a Geofabrik
   extract instead (no rate limits): `scripts/poi-import.sh north-america/us/wisconsin`
-  (needs `pip install osmium`; run monthly to refresh).
+  (needs `pip install osmium`). Monthly refresh of several regions: list them in `osm/regions.txt`
+  and cron `scripts/poi-refresh.sh` (node locations go to a temp file instead of RAM; downloads are
+  deleted after import).
+- **Budget**: the Budget tab's proposed items come from the trip — fuel, tolls (Google prices
+  listed apart from estimates), tickets, money planned at places, and each lodging's price (or a
+  reminder to add it).
 
 ## Login
 
