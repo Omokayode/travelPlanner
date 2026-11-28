@@ -62,12 +62,10 @@ test('plan by cities: route → days with places → trip', async ({ page }) => 
   await expect(page.getByRole('link', { name: 'Apple Maps' }).first()).toHaveAttribute('href', /maps\.apple\.com\/\?.*daddr=/)
 
   // switch the map style (desktop has the side map) and the tiles change
-  await page.getByRole('button', { name: 'Map style' }).click()
-  await page.getByRole('option', { name: 'Satellite' }).click()
-  await expect(page.locator('.leaflet-tile-pane img').first()).toHaveAttribute('src', /arcgisonline/, { timeout: 15_000 })
+  await page.getByLabel('Map style').selectOption({ label: 'Satellite' })
+  await expect(page.locator('.leaflet-tile-pane img').first()).toHaveAttribute('src', /World_Imagery/, { timeout: 15_000 })
   await page.reload()
-  await expect(page.locator('.leaflet-tile-pane img').first()).toHaveAttribute('src', /arcgisonline/, { timeout: 15_000 })
-  await page.getByRole('button', { name: 'Map style' }).click()
-  await page.getByRole('option', { name: /^Auto/ }).click()
+  await expect(page.locator('.leaflet-tile-pane img').first()).toHaveAttribute('src', /World_Imagery/, { timeout: 15_000 })
+  await page.getByLabel('Map style').selectOption('auto')
   await page.request.delete(`/api/trips/${tripId}`)
 })

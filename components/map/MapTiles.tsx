@@ -6,7 +6,6 @@ import { useEffect, useRef, useState } from 'react'
 import { TileLayer, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import { Layers } from 'lucide-react'
-import clsx from 'clsx'
 import { availableStyles, resolveStyle, type MapStyle } from '@/lib/mapStyles'
 import { useAppSettings } from '@/lib/useAppSettings'
 
@@ -109,49 +108,34 @@ export default function MapTiles({ switcher = true }: { switcher?: boolean }) {
   )
 }
 
+/**
+ * A native <select> styled as a small layers button. Native on purpose: Leaflet handles touch on
+ * everything inside the map, which swallowed taps on a custom menu on phones; the phone's own
+ * picker is outside the map's reach.
+ */
 function StyleSwitch({ styles, current, onPick }: { styles: MapStyle[]; current: string; onPick: (id: string) => void }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
+  const ref = useRef<HTMLLabelElement>(null)
   useEffect(() => {
     if (ref.current) {
       L.DomEvent.disableClickPropagation(ref.current)
       L.DomEvent.disableScrollPropagation(ref.current)
     }
   }, [])
-  useEffect(() => {
-    if (!open) return
-    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
-    document.addEventListener('mousedown', close)
-    document.addEventListener('keydown', esc)
-    return () => {
-      document.removeEventListener('mousedown', close)
-      document.removeEventListener('keydown', esc)
-    }
-  }, [open])
   const options = [{ id: 'auto', label: 'Auto (light/dark)' }, ...styles.map((s) => ({ id: s.id, label: s.label }))]
   return (
-    <div ref={ref} className="absolute top-2 right-2 z-[1000]">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="listbox" aria-label="Map style"
-        className="flex items-center gap-1.5 rounded-lg bg-card/95 border border-line shadow px-2.5 py-1.5 text-xs font-medium text-ink-2 hover:text-ink">
-        <Layers className="w-4 h-4" /> <span className="hidden sm:inline">Map style</span>
-      </button>
-      {open && (
-        <ul role="listbox" aria-label="Map style" className="absolute right-0 mt-1 w-48 rounded-lg bg-card border border-line shadow-lg py-1 text-sm">
-          {options.map((o) => (
-            <li key={o.id}>
-              <button type="button" role="option" aria-selected={current === o.id}
-                onClick={() => {
-                  onPick(o.id)
-                  setOpen(false)
-                }}
-                className={clsx('w-full text-left px-3 py-1.5 hover:bg-ink/5', current === o.id ? 'text-accent font-medium' : 'text-ink-2')}>
-                {o.label}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <label ref={ref}
+      className="absolute top-2 right-2 z-[1000] flex items-center gap-1.5 rounded-lg bg-card/95 border border-line shadow px-2.5 py-1.5 text-xs font-medium text-ink-2 hover:text-ink cursor-pointer">
+      <Layers className="w-4 h-4 pointer-events-none" aria-hidden />
+      <span className="hidden sm:inline pointer-events-none">Map style</span>
+      {/* invisible but full-size over the button, so a tap anywhere opens the picker */}
+      <select aria-label="Map style" value={current} onChange={(e) => onPick(e.target.value)}
+        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-base">
+        {options.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
   )
 }
