@@ -6,6 +6,7 @@ anything to do when upgrading (database changes run by themselves when the conta
 
 | Version | Date | Highlights |
 |---|---|---|
+| [1.11.0](1.11.0.md) | 2026-12-30 | Flights drawn like a flight tracker, city labels, visit counts, rename trips, trips from photos |
 | [1.10.1](1.10.1.md) | 2026-11-28 | Map style switch works on phones |
 | [1.10.0](1.10.0.md) | 2026-11-28 | AI arranges the days, book-direct and Airbnb/Vrbo links, budget from the trip |
 | [1.9.2](1.9.2.md) | 2026-11-28 | AI planning no longer times out behind a proxy |

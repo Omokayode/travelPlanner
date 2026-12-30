@@ -19,6 +19,7 @@ import ImmichPanel from '@/components/ImmichPanel'
 import QuickAdd from '@/components/QuickAdd'
 import ShareTrip from '@/components/ShareTrip'
 import EditDatesDialog from '@/components/trip/EditDatesDialog'
+import TripTitle from '@/components/trip/TripTitle'
 import DaySection, { insertBetween, type DragState } from '@/components/itinerary/DaySection'
 import PlaceEditor from '@/components/itinerary/PlaceEditor'
 import TravelEditor from '@/components/itinerary/TravelEditor'
@@ -279,7 +280,7 @@ export default function TripPage() {
               <div className="flex items-center gap-2 text-xs font-medium text-ink-3 uppercase tracking-wide">
                 <TypeIcon className="w-4 h-4 text-accent" /> {trip.type.replace('_', ' ')}
               </div>
-              <h1 className="font-display text-3xl sm:text-4xl font-semibold text-ink leading-tight">{trip.name}</h1>
+              <TripTitle tripId={tripId} name={trip.name} onRenamed={() => load(true)} />
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-3 mt-1">
                 <span className="flex items-center gap-1.5">
                   <CalendarDays className="w-4 h-4" />
@@ -362,7 +363,7 @@ export default function TripPage() {
             </>
           )}
 
-          {view === 'photos' && <ImmichPanel tripId={tripId} startDate={trip.startDate} endDate={trip.endDate} />}
+          {view === 'photos' && <ImmichPanel tripId={tripId} startDate={trip.startDate} endDate={trip.endDate} onPlacesAdded={() => load(true)} />}
           {view === 'lodging' && (
             <div className="max-w-2xl">
               <LodgingPanel trip={trip} onUpdate={(lodgings: Lodging[]) => setTrip((t) => (t ? { ...t, lodgings } : t))} />

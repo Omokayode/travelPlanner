@@ -138,7 +138,7 @@ export default function MapPage() {
                       {p.name}
                       {p.state && <span className="text-ink-4">, {p.state}</span>}
                     </span>
-                    <span className="text-ink-3 tabular-nums">{p.visits}×</span>
+                    <span className="text-ink-3 tabular-nums" title={`${p.visits} visit${p.visits === 1 ? '' : 's'}, ${p.days} day${p.days === 1 ? '' : 's'}`}>{p.visits}× <span className="text-ink-4">· {p.days}d</span></span>
                   </li>
                 ))}
               </ul>

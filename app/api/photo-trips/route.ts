@@ -1,0 +1,106 @@
+// POST /api/photo-trips {"trips": [...]} — create the trips you ticked after a photo scan
+// (/api/photo-trips/scan). Each trip gets one day per date, marked as been; the day's cities become
+// city places in the order of the photos, each day starting where the previous one ended, so the
+// travel between days shows (a jump over 600 miles is a flight). The cover is one of its photos.
+import { randomUUID } from 'node:crypto'
+import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
+import prisma from '@/lib/db'
+import { handler, parseBody } from '@/lib/http'
+import { dateSchema, placeSchema, type PlaceInput } from '@/lib/schemas'
+import { UUID_RE } from '@/lib/immich'
+import { dayFields, dbDate, recomputeVisitedCities, replaceDayPlaces } from '@/lib/server/store'
+import { planTravel, type PlannedPlace } from '@/lib/server/travel'
+import { hopMode } from '@/lib/domain/photoTrips'
+
+export const dynamic = 'force-dynamic'
+export const maxDuration = 300
+
+const city = z.object({
+  city: z.string().trim().min(1).max(200),
+  state: z.string().max(200).nullish(),
+  country: z.string().max(200).nullish(),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+})
+const body = z.object({
+  trips: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(200),
+        days: z.array(z.object({ date: dateSchema, cities: z.array(city).max(50) })).min(1).max(120),
+        sampleAssetId: z.string().regex(UUID_RE).nullish(),
+      }),
+    )
+    .min(1)
+    .max(30),
+})
+
+const cityPlace = (c: z.infer<typeof city>, prev: PlaceInput | undefined): PlaceInput => {
+  const coords = { lat: c.lat, lng: c.lng }
+  return placeSchema.parse({
+    id: randomUUID(),
+    name: c.city,
+    category: 'city',
+    location: { name: c.city, city: c.city, state: c.state ?? undefined, country: c.country ?? undefined, coords },
+    travel: prev ? { mode: hopMode(prev.location.coords, coords), auto: true } : undefined,
+    visited: true,
+  })
+}
+
+export const POST = handler(async (req: NextRequest) => {
+  const { trips } = await parseBody(req, body)
+  const settings = await prisma.appSettings.findUnique({ where: { id: 'singleton' }, select: { gasPriceRegular: true, gasPricePremium: true, gasPriceDiesel: true } })
+  const created: { id: string; name: string }[] = []
+
+  for (const t of trips) {
+    const dates = [...t.days].sort((a, b) => a.date.localeCompare(b.date))
+    let last: PlaceInput | undefined
+    let flights = 0
+    const days: { id: string; date: string; dayNumber: number; places: PlannedPlace[] }[] = []
+    for (let i = 0; i < dates.length; i++) {
+      const places: PlaceInput[] = []
+      for (const c of dates[i].cities) {
+        // a new day starts where the last one ended, so the hop between days is drawn and counted
+        if (!places.length && last && last.name !== c.city) places.push({ ...last, id: randomUUID(), travel: undefined, notes: undefined })
+        const prev = places[places.length - 1]
+        if (prev && prev.name === c.city) continue
+        const p = cityPlace(c, prev)
+        if (p.travel?.mode === 'flight') flights++
+        places.push(p)
+      }
+      // a quiet day (no photos far away) between two photo days: still there, so the stay isn't split
+      if (!places.length && last && i < dates.length - 1) places.push({ ...last, id: randomUUID(), travel: undefined, notes: undefined })
+      if (places.length) last = places[places.length - 1]
+      days.push({
+        id: randomUUID(),
+        date: dates[i].date,
+        dayNumber: i + 1,
+        places: await planTravel(places, { vehicle: null, gas: settings, stored: new Map() }),
+      })
+    }
+    const id = randomUUID()
+    await prisma.$transaction(async (tx) => {
+      await tx.trip.create({
+        data: {
+          id,
+          name: t.name,
+          description: 'Found in photos',
+          startDate: dbDate(dates[0].date),
+          endDate: dbDate(dates[dates.length - 1].date),
+          type: flights ? 'flight' : 'road_trip',
+          visitedCities: [],
+          tags: ['from-photos'],
+          coverPhotoUrl: t.sampleAssetId ? `/api/immich/assets/${t.sampleAssetId}/thumbnail` : undefined,
+        },
+      })
+      for (const d of days) {
+        await tx.day.create({ data: { id: d.id, tripId: id, ...dayFields({ date: d.date, dayNumber: d.dayNumber, visited: true, places: [] }) } })
+        await replaceDayPlaces(tx, d.id, d.places)
+      }
+      await recomputeVisitedCities(tx, id)
+    })
+    created.push({ id, name: t.name })
+  }
+  return NextResponse.json({ created })
+})

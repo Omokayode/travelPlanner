@@ -6,6 +6,8 @@
 import { useEffect, useMemo } from 'react'
 import { MapContainer, Marker, Polyline, Tooltip, ZoomControl, useMap } from 'react-leaflet'
 import MapTiles from '@/components/map/MapTiles'
+import FlightLeg from '@/components/map/FlightLeg'
+import { airportLabel } from '@/lib/domain/geo'
 import L from 'leaflet'
 import type { Lodging, Place } from '@/lib/types'
 
@@ -92,6 +94,22 @@ export default function PlacesMap({ days, lodgings = [], focusDay = null, active
         return d.places.map((p, i) => {
           const prev = d.places[i - 1]
           if (!prev || !p.travel) return null
+          if (p.travel.mode === 'flight') {
+            const a = prev.location.coords
+            const b = p.location.coords
+            return (
+              <FlightLeg
+                key={`line-${p.id}`}
+                coords={[[a.lat, a.lng], [b.lat, b.lng]]}
+                color={d.color}
+                from={airportLabel(prev.name, prev.location.city)}
+                to={airportLabel(p.name, p.location.city)}
+                faded={faded}
+                labels={!faded}
+                weight={faded ? 2 : 3}
+              />
+            )
+          }
           const coords =
             p.travel.routeCoords && p.travel.routeCoords.length > 1
               ? p.travel.routeCoords
@@ -108,7 +126,7 @@ export default function PlacesMap({ days, lodgings = [], focusDay = null, active
                 color: d.color,
                 weight: faded ? 3 : 4,
                 opacity: faded ? 0.3 : 0.85,
-                dashArray: p.travel.mode === 'flight' || straight ? '7 7' : undefined,
+                dashArray: straight ? '7 7' : undefined,
               }}
             />
           )
