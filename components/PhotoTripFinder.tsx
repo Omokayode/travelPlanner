@@ -2,9 +2,9 @@
 
 // components/PhotoTripFinder.tsx — "Find trips in my photos": pick a date range (≤ 12 months), the app
 // reads only those photos in Immich and lists stretches of days more than 200 miles from home that
-// aren't trips yet, with where each started and ended. Only photos from your cameras count (ticked
-// under "Cameras"; images shared from other phones and screenshots are left out). Rename, tick,
-// Create. Nothing is saved before Create.
+// aren't trips yet, with where each started and ended. Only your own photos count: your "Captured by
+// Me" album (Settings → Immich Photos); before it begins, the phone that took the most photos each
+// month. Rename, tick, Create. Nothing is saved before Create.
 import { useState } from 'react'
 import { Check, Images, Loader2, Search } from 'lucide-react'
 import Dialog from '@/components/ui/Dialog'
@@ -28,10 +28,11 @@ interface End {
   photoTime?: string
   photoCity?: string
 }
-interface Camera {
-  camera: string
-  photos: number
-  mine: boolean
+interface Source {
+  album: string | null
+  albumFrom: string | null
+  missingAlbum?: string
+  phoneRule: boolean
 }
 interface Run {
   start: string
@@ -70,27 +71,18 @@ export default function PhotoTripFinder({ onCreated }: { onCreated: () => void }
   const [progress, setProgress] = useState('')
   const [runs, setRuns] = useState<Run[] | null>(null)
   const [photos, setPhotos] = useState(0)
-  const [cameras, setCameras] = useState<Camera[]>([])
-  const [mine, setMine] = useState<Set<string>>(new Set())
-  const [camerasChanged, setCamerasChanged] = useState(false)
+  const [source, setSource] = useState<Source | null>(null)
   const [names, setNames] = useState<Record<string, string>>({})
   const [picked, setPicked] = useState<Set<string>>(new Set())
 
-  async function scan(withCameras?: string[]) {
+  async function scan() {
     setBusy('scan')
     setRuns(null)
     try {
-      const r = await streamApi<{ photos: number; cameras: Camera[]; runs: Run[] }>(
-        '/api/photo-trips/scan',
-        { from, to, ...(withCameras ? { cameras: withCameras } : {}) },
-        'runs',
-        setProgress,
-      )
+      const r = await streamApi<{ photos: number; source: Source; runs: Run[] }>('/api/photo-trips/scan', { from, to }, 'runs', setProgress)
       setRuns(r.runs)
       setPhotos(r.photos)
-      setCameras(r.cameras)
-      setMine(new Set(r.cameras.filter((c) => c.mine).map((c) => c.camera)))
-      setCamerasChanged(false)
+      setSource(r.source)
       setNames(Object.fromEntries(r.runs.map((x) => [x.start, x.name])))
       setPicked(new Set())
     } catch (e) {
@@ -154,7 +146,7 @@ export default function PhotoTripFinder({ onCreated }: { onCreated: () => void }
               <label className="tp-label" htmlFor="pt-to">To</label>
               <input id="pt-to" type="date" className="tp-input min-w-0 w-full" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
             </div>
-            <button type="button" onClick={() => scan()} disabled={!valid || busy !== ''} className="tp-btn-primary col-span-2 sm:col-span-1 justify-center">
+            <button type="button" onClick={scan} disabled={!valid || busy !== ''} className="tp-btn-primary col-span-2 sm:col-span-1 justify-center">
               {busy === 'scan' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />} Scan
             </button>
           </div>
@@ -163,36 +155,18 @@ export default function PhotoTripFinder({ onCreated }: { onCreated: () => void }
 
           {runs && (
             <div className="space-y-2">
-              {cameras.length > 0 && (
-                <fieldset className="tp-card p-3 space-y-2">
-                  <legend className="tp-label px-1">Cameras — only photos taken with the ticked ones count</legend>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1">
-                    {cameras.map((c) => (
-                      <label key={c.camera} className="text-sm text-ink-2 inline-flex items-center gap-1.5">
-                        <input type="checkbox" className="accent-emerald-500 w-4 h-4" checked={mine.has(c.camera)}
-                          onChange={() => {
-                            setMine((prev) => {
-                              const next = new Set(prev)
-                              if (next.has(c.camera)) next.delete(c.camera)
-                              else next.add(c.camera)
-                              return next
-                            })
-                            setCamerasChanged(true)
-                          }} />
-                        {c.camera} <span className="text-ink-4">({c.photos})</span>
-                      </label>
-                    ))}
-                  </div>
-                  <p className="text-xs text-ink-4">Photos with no camera (screenshots, saved or shared images) never count. Your choice is remembered.</p>
-                  {camerasChanged && (
-                    <button type="button" className="tp-btn-ghost text-xs" disabled={!mine.size || busy !== ''} onClick={() => scan(Array.from(mine))}>
-                      <Search className="w-3.5 h-3.5" /> Scan again with these cameras
-                    </button>
-                  )}
-                </fieldset>
+              {source && (
+                <p className="text-xs text-ink-3" role="note">
+                  {source.album
+                    ? `Your photos: the “${source.album}” album${source.phoneRule && source.albumFrom ? `; before ${fmt(source.albumFrom)}, the phone that took the most photos each month` : ''}.`
+                    : source.missingAlbum
+                      ? `No “${source.missingAlbum}” album in Immich — using the phone that took the most photos each month (change the album in Settings → Immich Photos).`
+                      : 'Your photos: the phone that took the most photos each month.'}{' '}
+                  Photos shared with you and screenshots don’t count.
+                </p>
               )}
               <div className="text-xs text-ink-4">
-                {photos.toLocaleString()} photos from your cameras with a location · {runs.length} possible trip{runs.length === 1 ? '' : 's'}
+                {photos.toLocaleString()} of your photos with a location · {runs.length} possible trip{runs.length === 1 ? '' : 's'}
               </div>
               {runs.length === 0 && <p className="text-sm text-ink-3">No new trips in these dates.</p>}
               <ul className="space-y-2 max-h-[50vh] overflow-y-auto">

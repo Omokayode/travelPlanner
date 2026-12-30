@@ -2,8 +2,9 @@
 // into trip suggestions. Pure functions; the Immich calls live in lib/server/photoTrips.ts.
 //
 // - photoDay:    the trip day of a photo (before 4 am counts as the night before).
-// - cameras:     only photos from your own cameras count (cameraCounts / pickCameras / onlyCameras);
-//                shared or saved images from other phones and screenshots (no camera) are left out.
+// - whose photos: the server keeps only photos in your "Captured by Me" album (lib/server/photoTrips);
+//                before that album begins, monthCameraPhotos: the camera that took the most photos
+//                each month (the month before/after too, for a phone change). No camera → never.
 // - citiesOfDay: the cities in one day's photos, in the order you reached them.
 // - dropInFlight: photos taken on a plane (> 150 mph to or from the next photo) are left out.
 // - findRuns:    stretches of days with photos far from home (default 200 miles), a quiet day
@@ -61,18 +62,29 @@ export function cameraCounts(points: PhotoPoint[]): CameraCount[] {
     .sort((a, b) => b.photos - a.photos || a.camera.localeCompare(b.camera))
 }
 
+const monthOf = (date: string) => date.slice(0, 7)
+const shiftMonth = (ym: string, n: number) => {
+  const d = new Date(`${ym}-01T00:00:00Z`)
+  d.setUTCMonth(d.getUTCMonth() + n)
+  return d.toISOString().slice(0, 7)
+}
+
 /**
- * Your cameras among those in the photos. Once you have picked cameras: those, plus the camera with
- * the most photos (a new phone). Before that: the camera with the most photos, plus any other that
- * took at least `share` of them and at least 10 photos (one shared photo on a small trip never counts).
+ * Your phone's photos when there's no album to go by: in each month, the camera that took the most
+ * photos is yours; a photo counts when its camera is yours that month, the month before or the
+ * month after (the month you change phones has both). Photos without a camera never count. Photos
+ * others share with you rarely outnumber your own over a month.
  */
-export function pickCameras(counts: CameraCount[], remembered?: string[] | null, share = 0.2): string[] {
-  if (!counts.length) return []
-  const total = counts.reduce((s, c) => s + c.photos, 0)
-  const mine = new Set((remembered ?? []).filter((r) => counts.some((c) => c.camera === r)))
-  if (!mine.size) for (const c of counts) if (c.photos >= 10 && c.photos / total >= share) mine.add(c.camera)
-  mine.add(counts[0].camera)
-  return counts.map((c) => c.camera).filter((c) => mine.has(c))
+export function monthCameraPhotos(points: PhotoPoint[]): PhotoPoint[] {
+  const byMonth = new Map<string, PhotoPoint[]>()
+  for (const p of points) if (p.camera) byMonth.set(monthOf(p.date), [...(byMonth.get(monthOf(p.date)) ?? []), p])
+  const top = new Map<string, string>()
+  byMonth.forEach((pts, m) => top.set(m, cameraCounts(pts)[0].camera))
+  return points.filter((p) => {
+    if (!p.camera) return false
+    const m = monthOf(p.date)
+    return [shiftMonth(m, -1), m, shiftMonth(m, 1)].some((x) => top.get(x) === p.camera)
+  })
 }
 
 /** Faster than this between two photos (and more than a few miles apart) = taken on a plane. */

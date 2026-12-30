@@ -39,10 +39,16 @@ export const GET = handler(async (_: NextRequest, { params }: Ctx) => {
     date: d.date,
     labels: d.places.map((p) => cityLabel(p)).filter((l): l is string => Boolean(l)),
   }))
-  // only photos from your cameras (not images shared from other phones, not screenshots)
-  const own = await ownPhotos(points)
+  // only your own photos (your "Captured by Me" album; not images shared with you, not screenshots)
+  let own
+  try {
+    own = await ownPhotos(cfg, points, isoDate(trip.startDate), isoDate(trip.endDate))
+  } catch (err) {
+    console.error('Immich album read failed', err)
+    throw new HttpError(502, immichErrorMessage(err))
+  }
   const suggestions = suggestForTrip(own.points, days, home?.label)
-  return NextResponse.json({ photos: own.points.length, cameras: own.cameras, suggestions })
+  return NextResponse.json({ photos: own.points.length, source: own.source, suggestions })
 })
 
 const addBody = z.object({

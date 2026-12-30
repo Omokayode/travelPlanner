@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cameraCounts, cameraName, citiesOfDay, dropInFlight, findRuns, hopMode, onlyCameras, photoDay, pickCameras, suggestForTrip, type PhotoPoint } from './photoTrips'
+import { cameraCounts, cameraName, citiesOfDay, dropInFlight, findRuns, hopMode, monthCameraPhotos, photoDay, suggestForTrip, type PhotoPoint } from './photoTrips'
 
 const HOME = { label: 'Homeville, Wisconsin', coords: { lat: 43.04, lng: -87.91 } } // a Midwest city
 const FAY = { lat: 36.06, lng: -94.16, city: 'Fayetteville', state: 'Arkansas', country: 'United States' }
@@ -85,18 +85,22 @@ describe('cameras', () => {
     expect(cameraName('Canon', 'Canon EOS R6')).toBe('Canon EOS R6')
     expect(cameraName('Apple', null)).toBeUndefined()
   })
-  const mk = (camera?: string) => ({ ...pt('2026-11-22', '12:00', DAL), camera })
-  const pts = [...Array(8)].map(() => mk('Apple iPhone Air')).concat([mk('Apple iPhone 14 Plus'), mk('Apple iPhone 18 Pro'), mk(undefined)])
-  it('picks the camera with most photos plus remembered ones, drops photos without a camera', () => {
-    const counts = cameraCounts(pts)
-    expect(counts.map((c) => c.camera)).toEqual(['Apple iPhone Air', 'Apple iPhone 14 Plus', 'Apple iPhone 18 Pro'])
-    expect(pickCameras(counts)).toEqual(['Apple iPhone Air'])
-    expect(pickCameras(counts, ['Apple iPhone 18 Pro', 'Old Camera'])).toEqual(['Apple iPhone Air', 'Apple iPhone 18 Pro'])
-    // a small trip: 2 of yours, 1 shared — the shared camera never counts once you've picked
-    const small = cameraCounts([mk('Apple iPhone Air'), mk('Apple iPhone Air'), mk('Apple iPhone 14 Plus')])
-    expect(pickCameras(small, ['Apple iPhone Air'])).toEqual(['Apple iPhone Air'])
-    expect(pickCameras(small)).toEqual(['Apple iPhone Air'])
-    expect(onlyCameras(pts, ['Apple iPhone Air'])).toHaveLength(8)
+  const mk = (camera: string | undefined, date = '2026-11-22') => ({ ...pt(date, '12:00', DAL), camera })
+  it('counts photos per camera, most first, without camera-less ones', () => {
+    const counts = cameraCounts([mk('Apple iPhone Air'), mk('Apple iPhone Air'), mk('Apple iPhone 14 Plus'), mk(undefined)])
+    expect(counts).toEqual([{ camera: 'Apple iPhone Air', photos: 2 }, { camera: 'Apple iPhone 14 Plus', photos: 1 }])
+  })
+  it('month by month: the top camera of the month (or the month before/after) is yours', () => {
+    const pts = [
+      // March: old phone; a friend shares 3 photos
+      ...[...Array(10)].map(() => mk('iPhone 12', '2021-03-10')), ...[...Array(3)].map(() => mk('iPhone 16', '2021-03-12')),
+      // April: switched phones mid-month — old phone 4, new phone 9
+      ...[...Array(4)].map(() => mk('iPhone 12', '2021-04-02')), ...[...Array(9)].map(() => mk('iPhone 13', '2021-04-20')),
+      // May: new phone; a screenshot
+      ...[...Array(8)].map(() => mk('iPhone 13', '2021-05-05')), mk(undefined, '2021-05-06'),
+    ]
+    const kept = cameraCounts(monthCameraPhotos(pts))
+    expect(kept).toEqual([{ camera: 'iPhone 12', photos: 14 }, { camera: 'iPhone 13', photos: 17 }].sort((a, b) => b.photos - a.photos))
   })
 })
 
