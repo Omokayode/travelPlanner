@@ -21,6 +21,9 @@ import ShareTrip from '@/components/ShareTrip'
 import EditDatesDialog from '@/components/trip/EditDatesDialog'
 import TripTitle from '@/components/trip/TripTitle'
 import ConfirmationPaste from '@/components/trip/ConfirmationPaste'
+import PhotoCheck from '@/components/trip/PhotoCheck'
+import CoverPicker from '@/components/trip/CoverPicker'
+import { useAppSettings } from '@/lib/useAppSettings'
 import DaySection, { insertBetween, type DragState } from '@/components/itinerary/DaySection'
 import PlaceEditor from '@/components/itinerary/PlaceEditor'
 import TravelEditor from '@/components/itinerary/TravelEditor'
@@ -46,6 +49,7 @@ const VIEWS: { key: View; label: string; icon: typeof Car }[] = [
 ]
 
 export default function TripPage() {
+  const appSettings = useAppSettings()
   const params = useParams()
   const router = useRouter()
   const tripId = params.id as string
@@ -273,6 +277,7 @@ export default function TripPage() {
 
         {/* ── middle: header + the chosen view ── */}
         <main className="min-w-0 px-4 sm:px-6 py-5">
+          <CoverPicker tripId={tripId} cover={trip.coverPhotoUrl} immich={!!appSettings?.immichConfigured} onChanged={() => load(true)} />
           <header className="flex items-start gap-3 mb-4">
             <Link href="/" aria-label="All trips" className="mt-1 p-2 rounded-lg text-ink-3 hover:text-ink hover:bg-ink/5">
               <ArrowLeft className="w-4 h-4" />
@@ -292,6 +297,7 @@ export default function TripPage() {
                 </button>
               </div>
             </div>
+            <PhotoCheck tripId={tripId} onApplied={() => load(true)} />
             <ConfirmationPaste tripId={tripId} onSaved={() => load(true)} />
             <ShareTrip tripId={tripId} token={trip.shareToken} />
             <button type="button" onClick={handleDelete} aria-label="Delete trip" className="p-2 rounded-lg text-ink-3 hover:text-danger hover:bg-red-500/10">

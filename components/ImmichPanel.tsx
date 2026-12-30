@@ -5,7 +5,7 @@ import { Loader2, Camera, Settings as SettingsIcon, ImageOff, Image as ImageIcon
 import Lightbox from '@/components/ui/Lightbox'
 import { api, reportError, toast } from '@/lib/client'
 import Link from 'next/link'
-import PhotoPlaces from '@/components/PhotoPlaces'
+import PhotoCheck from '@/components/trip/PhotoCheck'
 
 interface Album {
   id: string
@@ -167,7 +167,7 @@ export default function ImmichPanel({ tripId, dayDate, startDate, endDate, onPla
         </div>
       </div>
 
-      {!dayDate && configured && <PhotoPlaces tripId={tripId} onAdded={onPlacesAdded} />}
+      {!dayDate && configured && <PhotoCheck tripId={tripId} variant="card" onApplied={() => onPlacesAdded?.()} />}
 
       {error && <div className="text-sm text-danger bg-red-500/10 rounded-xl px-3 py-2">{error}</div>}
 

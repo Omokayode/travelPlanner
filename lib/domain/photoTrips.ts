@@ -29,6 +29,19 @@ export interface PhotoPoint {
   country?: string
   /** "Apple iPhone Air" from the photo's EXIF make/model; none for screenshots, downloads, most chat images */
   camera?: string
+  /** taken at this airport (atAirports) — grouped as the airport, not the town around it */
+  airport?: { iata: string; name: string }
+}
+
+/** Within this distance of an airport, a photo was taken at the airport. */
+export const AT_AIRPORT_PHOTO_MILES = 2
+
+/** Photos taken at an airport become that airport ("Dallas-Fort Worth (DFW)"), so they don't blend into the city. */
+export function atAirports(points: PhotoPoint[]): PhotoPoint[] {
+  return points.map((p) => {
+    const a = nearestAirport(p, AT_AIRPORT_PHOTO_MILES, 2)
+    return a ? { ...p, city: airportPlaceName(a.airport), state: a.airport.state, airport: { iata: a.airport.iata, name: a.airport.name } } : p
+  })
 }
 
 /** Photos before this hour count as the day before (a 00:30 arrival belongs to the travel day). */
@@ -141,6 +154,9 @@ export interface PhotoCity {
   transit?: boolean
   /** the airport a flight leaves from / lands at (snapAirports): an airport place, not a city visited */
   airport?: { iata: string; name: string }
+  /** local time of the first and last photo there (citiesOfDay) */
+  first?: string
+  last?: string
 }
 
 export interface PhotoRunDay {
@@ -206,6 +222,9 @@ export function citiesOfDay(points: PhotoPoint[]): PhotoCity[] {
         lng: pts.reduce((s: number, p: PhotoPoint) => s + p.lng, 0) / pts.length,
         photos: pts.length,
         sampleAssetId: pts[Math.floor(pts.length / 2)].assetId,
+        first: pts[0].time,
+        last: pts[pts.length - 1].time,
+        ...(p0.airport ? { airport: p0.airport } : {}),
       }
     })
 }
@@ -226,6 +245,8 @@ export interface RunOptions {
 export const HOME_RADIUS_MILES = 50
 /** How far before/after a trip to look for the photo that says where it started/ended. */
 export const EDGE_HOURS = 48
+/** A photo near home this long before/after the trip means you went home in between. */
+export const HOME_GAP_HOURS = 12
 
 export interface Home {
   label: string
@@ -260,6 +281,9 @@ function runEnd(edge: PhotoPoint, side: 'before' | 'after', points: PhotoPoint[]
   const near = cand.sort((a, b) => (side === 'before' ? b.time.localeCompare(a.time) : a.time.localeCompare(b.time)))[0]
   if (!near) return homeEnd(home, true)
   if (haversineMiles(home.coords, near) <= HOME_RADIUS_MILES) return homeEnd(home, false, near)
+  // more than 12 hours away and not far from home: you were home in between (e.g. a day trip the next day)
+  const gap = side === 'before' ? hoursBetween(near.time, edge.time) : hoursBetween(edge.time, near.time)
+  if (gap > HOME_GAP_HOURS && haversineMiles(home.coords, near) <= minMiles) return homeEnd(home, true)
   const city = near.city?.trim()
   return {
     city: city || 'Start',
@@ -330,8 +354,16 @@ export function snapAirports(days: PhotoRunDay[], flightMiles = 600): PhotoRunDa
       for (const x of before.get(`${day}:${idx}`) ?? []) cities.push(x)
       cities.push(replace.get(`${day}:${idx}`) ?? c)
     })
-    // the same place twice in a row (e.g. two photos at the airport) → once
-    return { ...d, cities: cities.filter((c, i) => i === 0 || c.label.toLowerCase() !== cities[i - 1].label.toLowerCase()) }
+    // the same place twice in a row (e.g. two photos at the airport) → once; a town right next to the
+    // airport just before/after it (Schiller Park after O'Hare) is the airport too
+    const nextTo = (c: PhotoCity, x?: PhotoCity) => !!x?.airport && !c.airport && haversineMiles(c, x) <= AT_AIRPORT_MILES
+    let folded = cities
+    for (let changed = true; changed; ) {
+      const next = folded.filter((c, i) => !nextTo(c, folded[i - 1]) && !nextTo(c, folded[i + 1]))
+      changed = next.length < folded.length
+      folded = next
+    }
+    return { ...d, cities: folded.filter((c, i) => i === 0 || c.label.toLowerCase() !== folded[i - 1].label.toLowerCase()) }
   })
 }
 
@@ -356,67 +388,96 @@ export const endCity = (e: RunEnd): PhotoCity => ({
  * after it). The start is the first place of day 1 and the end the last place of the last day,
  * unless that's already where the day is. Home unknown → nothing.
  */
+export interface PhotoRoute {
+  start: string
+  end: string
+  from: RunEnd
+  to: RunEnd
+  /** every date from start to end (a day without photos has no cities) */
+  days: PhotoRunDay[]
+  photos: number
+  sampleAssetId: string
+  /** the city with the most photos (not an airport) */
+  main?: string
+  /** farthest distance from home, miles */
+  maxMiles: number
+}
+
+/**
+ * The route your photos show for the dates `start`…`end`: per day (photoDay) the places in photo
+ * order — only photos more than `dayMiles` from home (closer ones are "at home") and none taken in
+ * the air — then where it started and ended (the nearest photo in the 48 hours outside, home if it's
+ * near home or there's none; a place near home like an airport gets home beyond it), and the ends of
+ * each flight put at airports (snapAirports). Null when no photo in those dates counts.
+ * Used by findRuns (dayMiles = the trip distance), the trip check and New trip → From my photos.
+ */
+export function routeForDates(points: PhotoPoint[], home: Home, start: string, end: string, dayMiles = HOME_RADIUS_MILES, minMiles = 200): PhotoRoute | null {
+  const all = atAirports(dropInFlight(points))
+  const inDays = all
+    .filter((p) => p.date >= start && p.date <= end)
+    .map((p) => ({ p, miles: haversineMiles(home.coords, p) }))
+    .filter((x) => x.miles > dayMiles)
+  if (!inDays.length) return null
+  const days: PhotoRunDay[] = []
+  for (let d = start; d <= end; d = addDays(d, 1)) days.push({ date: d, cities: citiesOfDay(inDays.filter((x) => x.p.date === d).map((x) => x.p)) })
+  const ordered = inDays.map((x) => x.p).sort((a, b) => a.time.localeCompare(b.time))
+  const from = runEnd(ordered[0], 'before', all, home, minMiles)
+  const to = runEnd(ordered[ordered.length - 1], 'after', all, home, minMiles)
+  const homeCity = endCity(homeEnd(home, true))
+  const firstIdx = Math.max(0, days.findIndex((d) => d.cities.length))
+  const first = days[firstIdx].cities
+  if (!first.length || first[0].label.toLowerCase() !== from.label.toLowerCase()) {
+    days[firstIdx] = { ...days[firstIdx], cities: [...(from.viaHome ? [homeCity] : []), endCity(from), ...first] }
+  }
+  const lastIdx = days.length - 1 - [...days].reverse().findIndex((d) => d.cities.length)
+  const lastCity = days[lastIdx].cities.slice(-1)[0]
+  if (!lastCity || lastCity.label.toLowerCase() !== to.label.toLowerCase()) {
+    days[lastIdx] = { ...days[lastIdx], cities: [...days[lastIdx].cities, endCity(to), ...(to.viaHome ? [homeCity] : [])] }
+  }
+  const snapped = snapAirports(days)
+  days.splice(0, days.length, ...snapped)
+  // an end photographed at the airport is that airport
+  const firstReal = days[firstIdx].cities[from.viaHome ? 1 : 0]
+  if (!from.home && firstReal?.airport && haversineMiles(firstReal, from) <= AT_AIRPORT_MILES) Object.assign(from, { label: firstReal.label, city: firstReal.city })
+  const lastDayCities = days[lastIdx].cities
+  const lastReal = lastDayCities[lastDayCities.length - (to.viaHome ? 2 : 1)]
+  if (!to.home && lastReal?.airport && haversineMiles(lastReal, to) <= AT_AIRPORT_MILES) Object.assign(to, { label: lastReal.label, city: lastReal.city })
+  const counts = new Map<string, number>()
+  for (const day of days) for (const c of day.cities) if (c.photos && !c.airport) counts.set(c.city, (counts.get(c.city) ?? 0) + c.photos)
+  return {
+    start,
+    end,
+    from,
+    to,
+    days,
+    photos: inDays.length,
+    sampleAssetId: inDays[Math.floor(inDays.length / 2)].p.assetId,
+    main: Array.from(counts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0],
+    maxMiles: Math.round(Math.max(...inDays.map((x) => x.miles))),
+  }
+}
+
 export function findRuns(points: PhotoPoint[], home: Home | null, existing: { start: string; end: string }[], opts: RunOptions = {}): PhotoRun[] {
   if (!home) return []
   const minMiles = opts.minMiles ?? 200
   const maxGap = opts.maxGapDays ?? 1
-  points = dropInFlight(points)
-  const far = points.map((p) => ({ p, miles: haversineMiles(home.coords, p) })).filter((x) => x.miles > minMiles)
-  const byDate = new Map<string, { p: PhotoPoint; miles: number }[]>()
-  for (const x of far) byDate.set(x.p.date, [...(byDate.get(x.p.date) ?? []), x])
-  const dates = Array.from(byDate.keys()).sort()
-
+  const far = dropInFlight(points).filter((p) => haversineMiles(home.coords, p) > minMiles)
+  const dates = Array.from(new Set(far.map((p) => p.date))).sort()
   const groups: string[][] = []
   for (const d of dates) {
     const g = groups[groups.length - 1]
     if (g && daysBetween(g[g.length - 1], d) <= maxGap + 1) g.push(d)
     else groups.push([d])
   }
-
   const overlaps = (s: string, e: string) => existing.some((t) => s <= t.end && e >= t.start)
   const runs: PhotoRun[] = []
   for (const g of groups) {
     const start = g[0]
     const end = g[g.length - 1]
     if (overlaps(start, end)) continue
-    const days: PhotoRunDay[] = []
-    for (let d = start; d <= end; d = addDays(d, 1)) days.push({ date: d, cities: citiesOfDay((byDate.get(d) ?? []).map((x) => x.p)) })
-    const all = g.flatMap((d) => byDate.get(d)!)
-    const ordered = all.map((x) => x.p).sort((a, b) => a.time.localeCompare(b.time))
-    const from = runEnd(ordered[0], 'before', points, home, minMiles)
-    const to = runEnd(ordered[ordered.length - 1], 'after', points, home, minMiles)
-    const homeCity = endCity(homeEnd(home, true))
-    const first = days[0].cities
-    if (!first.length || first[0].label.toLowerCase() !== from.label.toLowerCase()) {
-      days[0] = { ...days[0], cities: [...(from.viaHome ? [homeCity] : []), endCity(from), ...first] }
-    }
-    const lastDay = days[days.length - 1]
-    const lastCity = [...days].reverse().find((d) => d.cities.length)?.cities.slice(-1)[0]
-    if (!lastCity || lastCity.label.toLowerCase() !== to.label.toLowerCase()) {
-      days[days.length - 1] = { ...lastDay, cities: [...lastDay.cities, endCity(to), ...(to.viaHome ? [homeCity] : [])] }
-    }
-    const snapped = snapAirports(days)
-    days.splice(0, days.length, ...snapped)
-    // an end photographed at the airport is that airport
-    const firstReal = days[0].cities[from.viaHome ? 1 : 0]
-    if (!from.home && firstReal?.airport && haversineMiles(firstReal, from) <= AT_AIRPORT_MILES) Object.assign(from, { label: firstReal.label, city: firstReal.city })
-    const lastDayCities = days[days.length - 1].cities
-    const lastReal = lastDayCities[lastDayCities.length - (to.viaHome ? 2 : 1)]
-    if (!to.home && lastReal?.airport && haversineMiles(lastReal, to) <= AT_AIRPORT_MILES) Object.assign(to, { label: lastReal.label, city: lastReal.city })
-    const counts = new Map<string, number>()
-    for (const day of days) for (const c of day.cities) if (c.photos && !c.airport) counts.set(c.city, (counts.get(c.city) ?? 0) + c.photos)
-    const main = Array.from(counts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0]
-    runs.push({
-      start,
-      end,
-      from,
-      to,
-      days,
-      photos: all.length,
-      sampleAssetId: all[Math.floor(all.length / 2)].p.assetId,
-      name: main ? `${main} trip` : `Trip ${start}`,
-      maxMiles: Math.round(Math.max(...all.map((x) => x.miles))),
-    })
+    const r = routeForDates(points, home, start, end, minMiles, minMiles)
+    if (!r) continue
+    runs.push({ start, end, from: r.from, to: r.to, days: r.days, photos: r.photos, sampleAssetId: r.sampleAssetId, name: r.main ? `${r.main} trip` : `Trip ${start}`, maxMiles: r.maxMiles })
   }
   return runs
 }

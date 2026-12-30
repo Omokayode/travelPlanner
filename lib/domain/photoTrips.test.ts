@@ -120,9 +120,13 @@ describe('where a trip started and ended', () => {
     expect(r[0].to).toMatchObject({ home: true, assumed: true })
   })
   it('a photo between home and the trip (an airport, a stop): home, then there', () => {
-    const r = findRuns([at('2026-07-01T18:00:00', MEM), at('2026-07-02T12:00:00', TAFT)], HOME, [], { minMiles: 700 })
+    const r = findRuns([at('2026-07-02T05:00:00', MEM), at('2026-07-02T12:00:00', TAFT)], HOME, [], { minMiles: 700 })
     expect(r[0].from).toMatchObject({ label: 'Memphis, Tennessee', home: false, viaHome: true })
     expect(r[0].days[0].cities.map((c) => c.city)).toEqual(['Homeville', 'Memphis', 'Memphis (MEM)', 'Orlando (MCO)', 'Milwaukee (MKE)', 'Homeville'])
+  })
+  it('a photo near home over 12 hours after the trip: you were home in between', () => {
+    const r = findRuns([at('2026-11-25T12:00:00', TAFT), at('2026-11-26T15:47:00', { lat: 43.18, lng: -89.45, city: 'Waunakee', state: 'Wisconsin' })], HOME, [])
+    expect(r[0].to).toMatchObject({ home: true, assumed: true })
   })
   it('a photo more than 48 hours before does not count', () => {
     const r = findRuns([at('2026-11-18T13:00:00', NEW_BERLIN), at('2026-11-22T12:00:00', TAFT)], HOME, [])
