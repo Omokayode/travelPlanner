@@ -22,6 +22,8 @@ const city = z.object({
   country: z.string().max(200).nullish(),
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
+  /** on the way to/from home (lib/domain/photoTrips endCity): an airport when flown from/to */
+  transit: z.boolean().optional(),
 })
 const body = z.object({
   trips: z
@@ -35,6 +37,17 @@ const body = z.object({
     .min(1)
     .max(30),
 })
+
+/**
+ * A place on the way to or from home next to a flight (the airport you flew from/to) becomes an
+ * airport place without a city, so it isn't counted as a city visited.
+ */
+function markAirports(places: PlaceInput[], transit: Set<string>) {
+  return places.map((p, i) => {
+    if (!transit.has(p.id) || !(p.travel?.mode === 'flight' || places[i + 1]?.travel?.mode === 'flight')) return p
+    return { ...p, name: `${p.name} (airport)`, category: 'airport' as const, location: { ...p.location, name: `${p.name} (airport)`, city: undefined } }
+  })
+}
 
 const cityPlace = (c: z.infer<typeof city>, prev: PlaceInput | undefined): PlaceInput => {
   const coords = { lat: c.lat, lng: c.lng }
@@ -59,7 +72,8 @@ export const POST = handler(async (req: NextRequest) => {
     let flights = 0
     const days: { id: string; date: string; dayNumber: number; places: PlannedPlace[] }[] = []
     for (let i = 0; i < dates.length; i++) {
-      const places: PlaceInput[] = []
+      let places: PlaceInput[] = []
+      const transit = new Set<string>()
       for (const c of dates[i].cities) {
         // a new day starts where the last one ended, so the hop between days is drawn and counted
         if (!places.length && last && last.name !== c.city) places.push({ ...last, id: randomUUID(), travel: undefined, notes: undefined })
@@ -67,8 +81,10 @@ export const POST = handler(async (req: NextRequest) => {
         if (prev && prev.name === c.city) continue
         const p = cityPlace(c, prev)
         if (p.travel?.mode === 'flight') flights++
+        if (c.transit) transit.add(p.id)
         places.push(p)
       }
+      places = markAirports(places, transit)
       // a quiet day (no photos far away) between two photo days: still there, so the stay isn't split
       if (!places.length && last && i < dates.length - 1) places.push({ ...last, id: randomUUID(), travel: undefined, notes: undefined })
       if (places.length) last = places[places.length - 1]

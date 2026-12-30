@@ -1,7 +1,10 @@
 // POST /api/photo-trips/scan {"from": "YYYY-MM-DD", "to": "YYYY-MM-DD"} — trips hiding in your photos:
-// stretches of days with photos more than 200 miles from home that don't overlap a trip you have.
-// Reads only the photos of that range (at most 12 months). Streams JSON lines (lib/server/ndjson.ts):
-// progress, then {"runs": [...]}. Creates nothing — POST /api/photo-trips does that.
+// stretches of days with photos more than 200 miles from home that don't overlap a trip you have,
+// each with where it started and ended. Only your own photos count: those in your album ("Captured
+// by Me", Settings → Immich Photos); before the album begins, the phone that took the most photos
+// each month. Reads only that range (at most 12 months) plus 2 days each side (to see where a trip
+// started). Streams JSON lines (lib/server/ndjson.ts): progress, then {"runs": {photos, source, runs}}.
+// Creates nothing — POST /api/photo-trips does that.
 import { NextRequest } from 'next/server'
 import { z } from 'zod'
 import prisma from '@/lib/db'
@@ -9,9 +12,9 @@ import { HttpError, handler, parseBody } from '@/lib/http'
 import { dateSchema } from '@/lib/schemas'
 import { getImmichConfig, immichErrorMessage } from '@/lib/immich'
 import { ndjsonResponse } from '@/lib/server/ndjson'
-import { homePosition, photoPoints } from '@/lib/server/photoTrips'
+import { homePosition, ownPhotos, photoPoints } from '@/lib/server/photoTrips'
 import { isoDate } from '@/lib/server/store'
-import { findRuns } from '@/lib/domain/photoTrips'
+import { addDays, findRuns } from '@/lib/domain/photoTrips'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -33,15 +36,26 @@ export const POST = handler(async (req: NextRequest) => {
     async (progress) => {
       let points
       try {
-        points = await photoPoints(cfg, from, to, (n) => progress(`Reading photos… ${n.toLocaleString()} with a location so far`))
+        points = await photoPoints(cfg, addDays(from, -2), addDays(to, 2), (n) => progress(`Reading photos… ${n.toLocaleString()} with a location so far`))
       } catch (err) {
         console.error('Immich scan failed', err)
         throw new Error(immichErrorMessage(err))
       }
+      progress('Keeping your own photos…')
+      let own
+      try {
+        own = await ownPhotos(cfg, points, addDays(from, -2), addDays(to, 2))
+      } catch (err) {
+        console.error('Immich album read failed', err)
+        throw new Error(immichErrorMessage(err))
+      }
       progress('Looking for trips…')
       const trips = await prisma.trip.findMany({ select: { startDate: true, endDate: true } })
-      const runs = findRuns(points, home.coords, trips.map((t) => ({ start: isoDate(t.startDate), end: isoDate(t.endDate) })), { minMiles: minMiles ?? 200 })
-      return { photos: points.length, runs }
+      const runs = findRuns(own.points, home, trips.map((t) => ({ start: isoDate(t.startDate), end: isoDate(t.endDate) })), { minMiles: minMiles ?? 200 })
+        // the 2 extra days each side are only for where a trip started/ended
+        .filter((r) => r.end >= from && r.start <= to)
+      const inRange = (d: string) => d >= from && d <= to
+      return { photos: own.points.filter((p) => inRange(p.date)).length, source: own.source, runs }
     },
     'Reading photos…',
   )

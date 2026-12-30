@@ -6,6 +6,7 @@ import Navbar, { signOut } from '@/components/Navbar'
 import ThemeSwitch from '@/components/ui/ThemeSwitch'
 import AiSettings from '@/components/settings/AiSettings'
 import MapsSettings, { type MapsPatch, type MapsSettingsValue } from '@/components/settings/MapsSettings'
+import PhotoAlbumField from '@/components/settings/PhotoAlbumField'
 import { Vehicle, FuelType } from '@/lib/types'
 import { DEFAULT_FUEL_PRICES, DEFAULT_MPG } from '@/lib/domain/fuel'
 import { invalidateAppSettings } from '@/lib/useAppSettings'
@@ -14,6 +15,7 @@ import { toast } from '@/lib/client'
 interface AppSettings {
   immichUrl?: string | null
   immichAlbumId?: string | null
+  photoAlbum?: string | null
   immichKeySet?: boolean
   immichFromEnv?: boolean
   immichUrlFromEnv?: boolean
@@ -219,6 +221,8 @@ export default function SettingsPage() {
                 )}
               </div>
             </div>
+            <PhotoAlbumField value={settings.photoAlbum} enabled={!!settings.immichConfigured}
+              onSave={(v) => save({ photoAlbum: v })} />
             <div className="flex items-center gap-3">
               <button type="button" onClick={testImmich} disabled={testing}
                 className="px-3 py-1.5 rounded-lg border border-ink/10 hover:border-emerald-500/40 text-ink/80 text-sm">

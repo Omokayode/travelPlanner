@@ -1,9 +1,16 @@
 // lib/domain/photoTrips.ts — turning photo locations (Immich EXIF: date, GPS, the city Immich found)
 // into trip suggestions. Pure functions; the Immich calls live in lib/server/photoTrips.ts.
 //
+// - photoDay:    the trip day of a photo (before 4 am counts as the night before).
+// - whose photos: the server keeps only photos in your "Captured by Me" album (lib/server/photoTrips);
+//                before that album begins, monthCameraPhotos: the camera that took the most photos
+//                each month (the month before/after too, for a phone change). No camera → never.
 // - citiesOfDay: the cities in one day's photos, in the order you reached them.
+// - dropInFlight: photos taken on a plane (> 150 mph to or from the next photo) are left out.
 // - findRuns:    stretches of days with photos far from home (default 200 miles), a quiet day
-//                in between allowed, that don't overlap a trip you already have.
+//                in between allowed, that don't overlap a trip you already have; each with where it
+//                started (last photo in the 2 days before, else home) and ended (next photo after,
+//                else home); a place near home (an airport) gets home before / after it.
 // - suggestForTrip: cities in an existing trip's photos that its days don't have yet.
 import type { Coordinates } from '@/lib/types'
 import { haversineMiles } from './geo'
@@ -19,6 +26,104 @@ export interface PhotoPoint {
   city?: string
   state?: string
   country?: string
+  /** "Apple iPhone Air" from the photo's EXIF make/model; none for screenshots, downloads, most chat images */
+  camera?: string
+}
+
+/** Photos before this hour count as the day before (a 00:30 arrival belongs to the travel day). */
+export const NIGHT_ENDS_HOUR = 4
+
+/** Trip day of a photo from its local time "YYYY-MM-DDTHH:mm:ss". */
+export function photoDay(time: string): string {
+  const date = time.slice(0, 10)
+  const hour = Number(time.slice(11, 13))
+  return Number.isFinite(hour) && hour < NIGHT_ENDS_HOUR ? addDays(date, -1) : date
+}
+
+/** Camera name from EXIF make + model ("Apple" + "iPhone Air" → "Apple iPhone Air"); undefined without a model. */
+export function cameraName(make?: string | null, model?: string | null): string | undefined {
+  const mo = model?.trim()
+  if (!mo) return undefined
+  const mk = make?.trim()
+  return mk && !mo.toLowerCase().startsWith(mk.toLowerCase()) ? `${mk} ${mo}` : mo
+}
+
+export interface CameraCount {
+  camera: string
+  photos: number
+}
+
+/** Cameras in the photos, most photos first (photos without a camera are not counted). */
+export function cameraCounts(points: PhotoPoint[]): CameraCount[] {
+  const n = new Map<string, number>()
+  for (const p of points) if (p.camera) n.set(p.camera, (n.get(p.camera) ?? 0) + 1)
+  return Array.from(n.entries())
+    .map(([camera, photos]) => ({ camera, photos }))
+    .sort((a, b) => b.photos - a.photos || a.camera.localeCompare(b.camera))
+}
+
+const monthOf = (date: string) => date.slice(0, 7)
+const shiftMonth = (ym: string, n: number) => {
+  const d = new Date(`${ym}-01T00:00:00Z`)
+  d.setUTCMonth(d.getUTCMonth() + n)
+  return d.toISOString().slice(0, 7)
+}
+
+/**
+ * Your phone's photos when there's no album to go by: in each month, the camera that took the most
+ * photos is yours; a photo counts when its camera is yours that month, the month before or the
+ * month after (the month you change phones has both). Photos without a camera never count. Photos
+ * others share with you rarely outnumber your own over a month.
+ */
+export function monthCameraPhotos(points: PhotoPoint[]): PhotoPoint[] {
+  const byMonth = new Map<string, PhotoPoint[]>()
+  for (const p of points) if (p.camera) byMonth.set(monthOf(p.date), [...(byMonth.get(monthOf(p.date)) ?? []), p])
+  const top = new Map<string, string>()
+  byMonth.forEach((pts, m) => top.set(m, cameraCounts(pts)[0].camera))
+  return points.filter((p) => {
+    if (!p.camera) return false
+    const m = monthOf(p.date)
+    return [shiftMonth(m, -1), m, shiftMonth(m, 1)].some((x) => top.get(x) === p.camera)
+  })
+}
+
+/** Faster than this between two photos (and more than a few miles apart) = taken on a plane. */
+export const FLIGHT_MPH = 150
+
+/**
+ * Photos taken in the air (from a plane window, or a stale GPS fix during a flight). Photos are
+ * grouped into stops (one after another within 5 miles); a stop reached faster than FLIGHT_MPH and
+ * left faster than FLIGHT_MPH is in the air and dropped. Taking off (fast only when leaving) and
+ * landing (fast only when arriving) stay.
+ */
+export function dropInFlight(points: PhotoPoint[]): PhotoPoint[] {
+  const sorted = [...points].sort((a, b) => a.time.localeCompare(b.time))
+  const stops: PhotoPoint[][] = []
+  for (const p of sorted) {
+    const cur = stops[stops.length - 1]
+    if (cur && haversineMiles(cur[0], p) <= 5) cur.push(p)
+    else stops.push([p])
+  }
+  const fast = (a: PhotoPoint, b: PhotoPoint) => {
+    const miles = haversineMiles(a, b)
+    const hours = Math.max((Date.parse(`${b.time}Z`) - Date.parse(`${a.time}Z`)) / 3_600_000, 1 / 60)
+    return miles > 5 && miles / hours > FLIGHT_MPH
+  }
+  return stops
+    .filter((st, i) => {
+      const before = stops[i - 1]
+      const after = stops[i + 1]
+      const inFast = before ? fast(before[before.length - 1], st[0]) : false
+      const outFast = after ? fast(st[st.length - 1], after[0]) : false
+      return !(inFast && outFast)
+    })
+    .flat()
+}
+
+/** Only photos taken with these cameras (photos without a camera never count). */
+export const onlyCameras = (points: PhotoPoint[], cameras: string[]): PhotoPoint[] => {
+  const set = new Set(cameras)
+  return points.filter((p) => p.camera && set.has(p.camera))
 }
 
 export interface PhotoCity {
@@ -31,6 +136,8 @@ export interface PhotoCity {
   lng: number
   photos: number
   sampleAssetId: string
+  /** a place on the way to or from home (an airport): not counted as a city visited when flown from/to */
+  transit?: boolean
 }
 
 export interface PhotoRunDay {
@@ -38,9 +145,30 @@ export interface PhotoRunDay {
   cities: PhotoCity[]
 }
 
+/** Where a trip started or ended. */
+export interface RunEnd {
+  city: string
+  state?: string
+  country?: string
+  label: string
+  lat: number
+  lng: number
+  /** it's the home city (Settings) */
+  home: boolean
+  /** no photo told us — home assumed */
+  assumed: boolean
+  /** a place near home (an airport, a stop on the way): home comes before it (start) / after it (end) */
+  viaHome: boolean
+  /** the photo it was worked out from (local time, its city) */
+  photoTime?: string
+  photoCity?: string
+}
+
 export interface PhotoRun {
   start: string
   end: string
+  from: RunEnd
+  to: RunEnd
   /** every date from start to end (a quiet day has no cities) */
   days: PhotoRunDay[]
   photos: number
@@ -91,16 +219,87 @@ export interface RunOptions {
   maxGapDays?: number
 }
 
+/** Photos closer to home than this mean "at home" when working out where a trip started/ended. */
+export const HOME_RADIUS_MILES = 50
+/** How far before/after a trip to look for the photo that says where it started/ended. */
+export const EDGE_HOURS = 48
+
+export interface Home {
+  label: string
+  coords: Coordinates
+}
+
+const hoursBetween = (a: string, b: string) => (Date.parse(`${b}Z`) - Date.parse(`${a}Z`)) / 3_600_000
+
+function homeEnd(home: Home, assumed: boolean, photo?: PhotoPoint): RunEnd {
+  const [city, ...rest] = home.label.split(',').map((x) => x.trim())
+  return {
+    city,
+    state: rest[0] || undefined,
+    country: rest[1] || undefined,
+    label: home.label,
+    lat: home.coords.lat,
+    lng: home.coords.lng,
+    home: true,
+    assumed,
+    viaHome: false,
+    photoTime: photo?.time,
+    photoCity: photo?.city ? cityLabelOf(photo.city, photo.state) : undefined,
+  }
+}
+
+/** Where a trip started (side 'before') or ended ('after'), from the nearest photo outside it. */
+function runEnd(edge: PhotoPoint, side: 'before' | 'after', points: PhotoPoint[], home: Home, minMiles: number): RunEnd {
+  const cand = points.filter((p) => {
+    const h = side === 'before' ? hoursBetween(p.time, edge.time) : hoursBetween(edge.time, p.time)
+    return h > 0 && h <= EDGE_HOURS
+  })
+  const near = cand.sort((a, b) => (side === 'before' ? b.time.localeCompare(a.time) : a.time.localeCompare(b.time)))[0]
+  if (!near) return homeEnd(home, true)
+  if (haversineMiles(home.coords, near) <= HOME_RADIUS_MILES) return homeEnd(home, false, near)
+  const city = near.city?.trim()
+  return {
+    city: city || 'Start',
+    state: near.state?.trim() || undefined,
+    country: near.country?.trim() || undefined,
+    label: city ? cityLabelOf(city, near.state) : 'Start',
+    lat: near.lat,
+    lng: near.lng,
+    home: false,
+    assumed: false,
+    viaHome: haversineMiles(home.coords, near) <= minMiles,
+    photoTime: near.time,
+    photoCity: city ? cityLabelOf(city, near.state) : undefined,
+  }
+}
+
+/** An end as a city on the trip's first/last day. */
+export const endCity = (e: RunEnd): PhotoCity => ({
+  city: e.city,
+  state: e.state,
+  country: e.country,
+  label: e.label,
+  lat: e.lat,
+  lng: e.lng,
+  photos: 0,
+  sampleAssetId: '',
+  ...(e.viaHome ? { transit: true } : {}),
+})
+
 /**
- * Trips hiding in the photos: dates with photos more than `minMiles` from home, grouped into runs
- * (a gap of up to `maxGapDays` quiet days stays one trip). Runs touching an existing trip's dates
- * are dropped. Home unknown → nothing (we can't tell a trip from a normal day).
+ * Trips hiding in the photos: days (photoDay) with photos more than `minMiles` from home, grouped
+ * into runs (a gap of up to `maxGapDays` quiet days stays one trip). Runs touching an existing
+ * trip's dates are dropped. Each run says where it started — the last photo in the 48 hours before
+ * it (home if that's within 50 miles of home), home if there's none — and where it ended (the same,
+ * after it). The start is the first place of day 1 and the end the last place of the last day,
+ * unless that's already where the day is. Home unknown → nothing.
  */
-export function findRuns(points: PhotoPoint[], home: Coordinates | null, existing: { start: string; end: string }[], opts: RunOptions = {}): PhotoRun[] {
+export function findRuns(points: PhotoPoint[], home: Home | null, existing: { start: string; end: string }[], opts: RunOptions = {}): PhotoRun[] {
   if (!home) return []
   const minMiles = opts.minMiles ?? 200
   const maxGap = opts.maxGapDays ?? 1
-  const far = points.map((p) => ({ p, miles: haversineMiles(home, p) })).filter((x) => x.miles > minMiles)
+  points = dropInFlight(points)
+  const far = points.map((p) => ({ p, miles: haversineMiles(home.coords, p) })).filter((x) => x.miles > minMiles)
   const byDate = new Map<string, { p: PhotoPoint; miles: number }[]>()
   for (const x of far) byDate.set(x.p.date, [...(byDate.get(x.p.date) ?? []), x])
   const dates = Array.from(byDate.keys()).sort()
@@ -121,12 +320,27 @@ export function findRuns(points: PhotoPoint[], home: Coordinates | null, existin
     const days: PhotoRunDay[] = []
     for (let d = start; d <= end; d = addDays(d, 1)) days.push({ date: d, cities: citiesOfDay((byDate.get(d) ?? []).map((x) => x.p)) })
     const all = g.flatMap((d) => byDate.get(d)!)
+    const ordered = all.map((x) => x.p).sort((a, b) => a.time.localeCompare(b.time))
+    const from = runEnd(ordered[0], 'before', points, home, minMiles)
+    const to = runEnd(ordered[ordered.length - 1], 'after', points, home, minMiles)
+    const homeCity = endCity(homeEnd(home, true))
+    const first = days[0].cities
+    if (!first.length || first[0].label.toLowerCase() !== from.label.toLowerCase()) {
+      days[0] = { ...days[0], cities: [...(from.viaHome ? [homeCity] : []), endCity(from), ...first] }
+    }
+    const lastDay = days[days.length - 1]
+    const lastCity = [...days].reverse().find((d) => d.cities.length)?.cities.slice(-1)[0]
+    if (!lastCity || lastCity.label.toLowerCase() !== to.label.toLowerCase()) {
+      days[days.length - 1] = { ...lastDay, cities: [...lastDay.cities, endCity(to), ...(to.viaHome ? [homeCity] : [])] }
+    }
     const counts = new Map<string, number>()
-    for (const day of days) for (const c of day.cities) counts.set(c.city, (counts.get(c.city) ?? 0) + c.photos)
+    for (const day of days) for (const c of day.cities) if (c.photos) counts.set(c.city, (counts.get(c.city) ?? 0) + c.photos)
     const main = Array.from(counts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0]
     runs.push({
       start,
       end,
+      from,
+      to,
       days,
       photos: all.length,
       sampleAssetId: all[Math.floor(all.length / 2)].p.assetId,
@@ -152,6 +366,7 @@ export interface PlaceSuggestion extends PhotoCity {
 /** Cities in an existing trip's photos that its days don't have yet (never the home city). */
 export function suggestForTrip(points: PhotoPoint[], days: TripDayCities[], homeLabel?: string | null): PlaceSuggestion[] {
   const home = homeLabel?.trim().toLowerCase()
+  points = dropInFlight(points)
   const out: PlaceSuggestion[] = []
   for (const d of [...days].sort((a, b) => a.dayNumber - b.dayNumber)) {
     const have = new Set(d.labels.map((l) => l.toLowerCase()))

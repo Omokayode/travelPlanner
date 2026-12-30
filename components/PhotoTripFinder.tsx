@@ -2,7 +2,9 @@
 
 // components/PhotoTripFinder.tsx — "Find trips in my photos": pick a date range (≤ 12 months), the app
 // reads only those photos in Immich and lists stretches of days more than 200 miles from home that
-// aren't trips yet. Rename, tick, Create. Nothing is saved before Create.
+// aren't trips yet, with where each started and ended. Only your own photos count: your "Captured by
+// Me" album (Settings → Immich Photos); before it begins, the phone that took the most photos each
+// month. Rename, tick, Create. Nothing is saved before Create.
 import { useState } from 'react'
 import { Check, Images, Loader2, Search } from 'lucide-react'
 import Dialog from '@/components/ui/Dialog'
@@ -16,10 +18,27 @@ interface City {
   lat: number
   lng: number
   photos: number
+  transit?: boolean
+}
+interface End {
+  label: string
+  home: boolean
+  assumed: boolean
+  viaHome: boolean
+  photoTime?: string
+  photoCity?: string
+}
+interface Source {
+  album: string | null
+  albumFrom: string | null
+  missingAlbum?: string
+  phoneRule: boolean
 }
 interface Run {
   start: string
   end: string
+  from: End
+  to: End
   days: { date: string; cities: City[] }[]
   photos: number
   sampleAssetId: string
@@ -28,6 +47,16 @@ interface Run {
 }
 
 const fmt = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+const when = (t: string) =>
+  new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+/** "From Milwaukee (last photo New Berlin, Nov 21, 1:24 PM)" / "From Milwaukee (home, no photo before — assumed)" */
+const endText = (word: string, e: End) => {
+  const photo = e.photoTime
+    ? ` (${word === 'From' ? 'last photo before' : 'next photo'}: ${e.photoCity && e.photoCity !== e.label ? `${e.photoCity}, ` : ''}${when(e.photoTime)})`
+    : ''
+  return `${word} ${e.viaHome && word === 'From' ? 'home, via ' : ''}${e.label}${e.assumed ? ' (home — no photo, assumed)' : photo}${e.viaHome && word !== 'From' ? ', then home' : ''}`
+}
+
 const yearAgo = () => {
   const d = new Date()
   d.setFullYear(d.getFullYear() - 1)
@@ -42,6 +71,7 @@ export default function PhotoTripFinder({ onCreated }: { onCreated: () => void }
   const [progress, setProgress] = useState('')
   const [runs, setRuns] = useState<Run[] | null>(null)
   const [photos, setPhotos] = useState(0)
+  const [source, setSource] = useState<Source | null>(null)
   const [names, setNames] = useState<Record<string, string>>({})
   const [picked, setPicked] = useState<Set<string>>(new Set())
 
@@ -49,9 +79,10 @@ export default function PhotoTripFinder({ onCreated }: { onCreated: () => void }
     setBusy('scan')
     setRuns(null)
     try {
-      const r = await streamApi<{ photos: number; runs: Run[] }>('/api/photo-trips/scan', { from, to }, 'runs', setProgress)
+      const r = await streamApi<{ photos: number; source: Source; runs: Run[] }>('/api/photo-trips/scan', { from, to }, 'runs', setProgress)
       setRuns(r.runs)
       setPhotos(r.photos)
+      setSource(r.source)
       setNames(Object.fromEntries(r.runs.map((x) => [x.start, x.name])))
       setPicked(new Set())
     } catch (e) {
@@ -71,7 +102,7 @@ export default function PhotoTripFinder({ onCreated }: { onCreated: () => void }
         trips: chosen.map((x) => ({
           name: (names[x.start] || x.name).trim() || x.name,
           sampleAssetId: x.sampleAssetId,
-          days: x.days.map((d) => ({ date: d.date, cities: d.cities.map(({ city, state, country, lat, lng }) => ({ city, state, country, lat, lng })) })),
+          days: x.days.map((d) => ({ date: d.date, cities: d.cities.map(({ city, state, country, lat, lng, transit }) => ({ city, state, country, lat, lng, transit })) })),
         })),
       })
       toast.info(`${r.created.length} trip${r.created.length === 1 ? '' : 's'} created from photos`)
@@ -124,8 +155,18 @@ export default function PhotoTripFinder({ onCreated }: { onCreated: () => void }
 
           {runs && (
             <div className="space-y-2">
+              {source && (
+                <p className="text-xs text-ink-3" role="note">
+                  {source.album
+                    ? `Your photos: the “${source.album}” album${source.phoneRule && source.albumFrom ? `; before ${fmt(source.albumFrom)}, the phone that took the most photos each month` : ''}.`
+                    : source.missingAlbum
+                      ? `No “${source.missingAlbum}” album in Immich — using the phone that took the most photos each month (change the album in Settings → Immich Photos).`
+                      : 'Your photos: the phone that took the most photos each month.'}{' '}
+                  Photos shared with you and screenshots don’t count.
+                </p>
+              )}
               <div className="text-xs text-ink-4">
-                {photos.toLocaleString()} photos with a location · {runs.length} possible trip{runs.length === 1 ? '' : 's'}
+                {photos.toLocaleString()} of your photos with a location · {runs.length} possible trip{runs.length === 1 ? '' : 's'}
               </div>
               {runs.length === 0 && <p className="text-sm text-ink-3">No new trips in these dates.</p>}
               <ul className="space-y-2 max-h-[50vh] overflow-y-auto">
@@ -147,6 +188,8 @@ export default function PhotoTripFinder({ onCreated }: { onCreated: () => void }
                         <div className="text-xs text-ink-2 truncate" title={cities.join(' → ')}>
                           {cities.join(' → ') || 'No city names in these photos'}
                         </div>
+                        <div className="text-xs text-ink-4">{endText('From', r.from)}</div>
+                        <div className="text-xs text-ink-4">{endText('Back to', r.to)}</div>
                       </div>
                     </li>
                   )

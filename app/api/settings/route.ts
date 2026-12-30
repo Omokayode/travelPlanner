@@ -40,6 +40,8 @@ const settingsInput = z
     immichApiKey: z.string().trim().max(200).optional(),
     clearImmichApiKey: z.boolean().optional(),
     immichAlbumId: z.string().trim().max(64).nullable().optional(),
+    /** trips from photos: only photos in this album count (null = "Captured by Me", "" = none) */
+    photoAlbum: z.string().trim().max(200).nullable().optional(),
     gasPriceRegular: price,
     gasPricePremium: price,
     gasPriceDiesel: price,
