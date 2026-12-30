@@ -1,4 +1,5 @@
-// lib/server/tolls.ts — re-price the tolls of every saved drive (Settings → "Re-check tolls").
+// lib/server/tolls.ts — re-price the tolls of every saved drive and the estimated ticket of every
+// flight without a real price (Settings → "Re-check tolls and flight prices").
 //
 // Drives keep the toll they were priced at when they were planned. This goes over every routed
 // drive, asks Google again (with the current toll pass), falls back to the regional estimate,
@@ -9,7 +10,8 @@ import 'server-only'
 import { Prisma } from '@prisma/client'
 import prisma from '@/lib/db'
 import { googleKeys, lookupTolls } from '@/lib/server/google'
-import { savedTollRates, tollFor, TOLL_LOOKUP_MILES } from '@/lib/server/travel'
+import { savedFlightFare, savedTollRates, tollFor, TOLL_LOOKUP_MILES } from '@/lib/server/travel'
+import { estimateFare } from '@/lib/domain/fares'
 
 export interface TollRecheck {
   drives: number
@@ -22,21 +24,33 @@ export interface TollRecheck {
   quota: boolean
   before: number
   after: number
+  /** flights given (or re-given) the estimated ticket price, and their total */
+  fares: number
+  faresTotal: number
 }
 
 const money = (v: Prisma.Decimal | null | undefined) => (v == null ? null : Number(v))
 const round2 = (n: number) => Math.round(n * 100) / 100
 
 export async function recheckTolls(onProgress?: (done: number, total: number) => void): Promise<TollRecheck> {
-  const [google, rates] = await Promise.all([googleKeys().catch(() => null), savedTollRates()])
+  const [google, rates, fare] = await Promise.all([googleKeys().catch(() => null), savedTollRates(), savedFlightFare()])
   const days = await prisma.day.findMany({
     select: {
       places: {
         orderBy: { position: 'asc' },
-        select: { id: true, placeLat: true, placeLng: true, travelMode: true, travelAuto: true, travelMiles: true, travelRoute: true, fuelCost: true, tollCost: true, tollSource: true },
+        select: { id: true, placeLat: true, placeLng: true, travelMode: true, travelAuto: true, travelMiles: true, travelRoute: true, fuelCost: true, tollCost: true, tollSource: true, travelCost: true, travelCostSource: true },
       },
     },
   })
+  // flights without a real ticket price: the estimate (no network calls)
+  const flights: { id: string; miles: number; cost: number | null }[] = []
+  for (const d of days) {
+    d.places.forEach((p, i) => {
+      if (i === 0 || p.travelMode !== 'flight' || !(p.travelMiles && p.travelMiles > 0)) return
+      if (p.travelCost != null && p.travelCostSource !== 'estimate') return
+      flights.push({ id: p.id, miles: p.travelMiles, cost: money(p.travelCost) })
+    })
+  }
   const hops: { id: string; a: { lat: number; lng: number }; b: { lat: number; lng: number }; miles: number; route: [number, number][] | null; fuel: number | null; toll: number | null; source: string | null }[] = []
   for (const d of days) {
     d.places.forEach((p, i) => {
@@ -55,7 +69,13 @@ export async function recheckTolls(onProgress?: (done: number, total: number) =>
     })
   }
 
-  const out: TollRecheck = { drives: hops.length, google: 0, estimate: 0, changed: 0, kept: 0, quota: false, before: 0, after: 0 }
+  const out: TollRecheck = { drives: hops.length, google: 0, estimate: 0, changed: 0, kept: 0, quota: false, before: 0, after: 0, fares: 0, faresTotal: 0 }
+  for (const f of flights) {
+    const price = estimateFare(f.miles, fare)
+    out.fares++
+    out.faresTotal += price
+    if (f.cost !== price) await prisma.place.update({ where: { id: f.id }, data: { travelCost: price, travelCostSource: 'estimate' } })
+  }
   let done = 0
   // a few at a time: Google answers in ~1 s, and results are cached for 12 h
   for (let i = 0; i < hops.length; i += 4) {

@@ -6,7 +6,7 @@ import prisma from '@/lib/db'
 import { handler } from '@/lib/http'
 import { toTrip, tripInclude } from '@/lib/server/store'
 import { cityLabel, cityName, countStays } from '@/lib/domain/cities'
-import { airportLabel, greatCircle } from '@/lib/domain/geo'
+import { airportLabel, flightArc } from '@/lib/domain/geo'
 
 export const dynamic = 'force-dynamic'
 
@@ -68,7 +68,7 @@ export const GET = handler(async () => {
             mode: p.travel.mode,
             label: `${prev.name} → ${p.name}`,
             coords: flight
-              ? greatCircle(prev.location.coords, c, 48)
+              ? flightArc(prev.location.coords, c, 48)
               : route ? thin(route) : [[prev.location.coords.lat, prev.location.coords.lng], [c.lat, c.lng]],
             ...(flight ? { from: airportLabel(prev.name, prev.location.city), to: airportLabel(p.name, p.location.city) } : {}),
           })

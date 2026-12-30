@@ -226,3 +226,136 @@ export async function pickDaysWithAi(
     .parse(await chatJson(schema, system, user, timeoutMs, '5m'))
   return days.map((d) => answer.days.find((x) => x.day === d.dayNumber)?.places ?? [])
 }
+
+// --- confirmation emails (hotel / Airbnb, flight, car rental) ------------------------------------
+
+const LODGING_PROPS = {
+  name: { type: 'string', description: 'hotel or listing name' },
+  checkIn: { type: 'string', description: 'YYYY-MM-DD' },
+  checkOut: { type: 'string', description: 'YYYY-MM-DD' },
+  checkInTime: { type: 'string' },
+  checkOutTime: { type: 'string' },
+  address: { type: 'string' },
+  phone: { type: 'string' },
+  bookingRef: { type: 'string' },
+  total: { type: 'number', description: 'total paid, 0 if the email does not say' },
+}
+const FLIGHT_ITEM = {
+  type: 'object',
+  properties: {
+    carrier: { type: 'string', description: 'airline name' },
+    flightNumber: { type: 'string', description: 'e.g. DL 2214' },
+    from: { type: 'string', description: '3-letter code of the departure airport' },
+    to: { type: 'string', description: '3-letter code of the arrival airport' },
+    departure: { type: 'string', description: 'local YYYY-MM-DDTHH:mm' },
+    arrival: { type: 'string', description: 'local YYYY-MM-DDTHH:mm' },
+  },
+  required: ['carrier', 'flightNumber', 'from', 'to', 'departure', 'arrival'],
+}
+const CAR_PROPS = {
+  company: { type: 'string' },
+  pickup: { type: 'string', description: 'YYYY-MM-DD' },
+  pickupTime: { type: 'string' },
+  dropoff: { type: 'string', description: 'YYYY-MM-DD' },
+  dropoffTime: { type: 'string' },
+  location: { type: 'string' },
+  bookingRef: { type: 'string' },
+  total: { type: 'number', description: 'total paid, 0 if the email does not say' },
+}
+// one schema per kind, with what matters required — a small model leaves out optional parts
+const KIND_SCHEMA = { type: 'object', properties: { kind: { type: 'string', enum: ['lodging', 'flight', 'car', 'unknown'] } }, required: ['kind'] }
+const SCHEMA_BY_KIND = {
+  lodging: { type: 'object', properties: { lodging: { type: 'object', properties: LODGING_PROPS, required: ['name', 'checkIn', 'checkOut', 'total', 'bookingRef'] } }, required: ['lodging'] },
+  flight: {
+    type: 'object',
+    properties: {
+      flights: { type: 'array', items: FLIGHT_ITEM, minItems: 1 },
+      flightBookingRef: { type: 'string', description: 'confirmation number, or empty' },
+      flightTotal: { type: 'number', description: 'total paid for all the flights, 0 if the email does not say' },
+    },
+    required: ['flights', 'flightBookingRef', 'flightTotal'],
+  },
+  car: { type: 'object', properties: { car: { type: 'object', properties: CAR_PROPS, required: ['company', 'pickup', 'dropoff', 'total', 'bookingRef'] } }, required: ['car'] },
+} as const
+
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+const isoTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/).transform((s) => s.slice(0, 16))
+const opt = <T extends z.ZodTypeAny>(t: T) => t.optional().catch(undefined)
+const str = (max: number) => opt(z.string().trim().min(1).max(max))
+const amount = opt(z.coerce.number().nonnegative().max(1_000_000))
+
+const confirmationAnswer = z.object({
+  kind: z.enum(['lodging', 'flight', 'car', 'unknown']).catch('unknown'),
+  lodging: opt(
+    z.object({
+      name: z.string().trim().min(1).max(200),
+      checkIn: isoDay,
+      checkOut: isoDay,
+      checkInTime: str(20),
+      checkOutTime: str(20),
+      address: str(300),
+      phone: str(40),
+      bookingRef: str(40),
+      total: amount,
+    }),
+  ),
+  flights: opt(
+    z
+      .array(
+        z.object({
+          carrier: str(80),
+          flightNumber: str(12),
+          from: opt(z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/)),
+          to: opt(z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/)),
+          departure: opt(isoTime),
+          arrival: opt(isoTime),
+        }),
+      )
+      .max(12),
+  ),
+  flightBookingRef: str(40),
+  flightTotal: amount,
+  car: opt(
+    z.object({
+      company: str(80),
+      pickup: opt(isoDay),
+      pickupTime: str(20),
+      dropoff: opt(isoDay),
+      dropoffTime: str(20),
+      location: str(300),
+      bookingRef: str(40),
+      total: amount,
+    }),
+  ),
+})
+
+/**
+ * Ask your own AI server to read a confirmation email (card numbers already cut out). `kind` from the
+ * rules when they could tell; otherwise the AI says what kind it is first. Then one question for that
+ * kind's details (with the parts that matter required).
+ */
+export async function readConfirmationWithAi(text: string, yearHint?: number, kind?: 'lodging' | 'flight' | 'car' | 'unknown') {
+  const email = text.slice(0, 8000)
+  const base = [
+    'You read travel confirmation emails and return only the booking details as JSON.',
+    'Dates as YYYY-MM-DD, flight times as local YYYY-MM-DDTHH:mm at each airport, airports as 3-letter codes.',
+    `If a date has no year, use ${yearHint ?? 'the year the email was sent'}.`,
+    'Amounts as plain numbers. Never include card numbers.',
+  ].join(' ')
+  let k = kind && kind !== 'unknown' ? kind : undefined
+  if (!k) {
+    const asked = z
+      .object({ kind: z.enum(['lodging', 'flight', 'car', 'unknown']).catch('unknown') })
+      .parse(await chatJson(KIND_SCHEMA, `${base} kind: "lodging" for a hotel, Airbnb or other stay; "flight" for airline tickets; "car" for a car rental; "unknown" otherwise.`, email, 120_000, '5m'))
+    if (asked.kind === 'unknown') return confirmationAnswer.parse({ kind: 'unknown' })
+    k = asked.kind
+  }
+  const what = { lodging: 'This is a hotel or rental stay: give its details.', flight: 'This is an airline booking: list every flight in it, in order.', car: 'This is a car rental: give its details.' }[k]
+  const raw = (await chatJson(SCHEMA_BY_KIND[k], `${base} ${what}`, email, 180_000, '5m')) as Record<string, unknown>
+  const parsed = confirmationAnswer.parse({ ...raw, kind: k })
+  // "0" / "" mean the email didn't say
+  if (!parsed.flightTotal) parsed.flightTotal = undefined
+  if (parsed.lodging && !parsed.lodging.total) parsed.lodging.total = undefined
+  if (parsed.car && !parsed.car.total) parsed.car.total = undefined
+  return parsed
+}

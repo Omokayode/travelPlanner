@@ -20,6 +20,7 @@ import QuickAdd from '@/components/QuickAdd'
 import ShareTrip from '@/components/ShareTrip'
 import EditDatesDialog from '@/components/trip/EditDatesDialog'
 import TripTitle from '@/components/trip/TripTitle'
+import ConfirmationPaste from '@/components/trip/ConfirmationPaste'
 import DaySection, { insertBetween, type DragState } from '@/components/itinerary/DaySection'
 import PlaceEditor from '@/components/itinerary/PlaceEditor'
 import TravelEditor from '@/components/itinerary/TravelEditor'
@@ -291,6 +292,7 @@ export default function TripPage() {
                 </button>
               </div>
             </div>
+            <ConfirmationPaste tripId={tripId} onSaved={() => load(true)} />
             <ShareTrip tripId={tripId} token={trip.shareToken} />
             <button type="button" onClick={handleDelete} aria-label="Delete trip" className="p-2 rounded-lg text-ink-3 hover:text-danger hover:bg-red-500/10">
               <Trash2 className="w-4 h-4" />

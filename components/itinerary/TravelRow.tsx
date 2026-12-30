@@ -34,7 +34,11 @@ export default function TravelRow({ from, to, pending, readOnly, onEdit, onFindS
         <span className="truncate">
           {pending ? 'Working out the route…' : parts.join(' · ') || MODE_LABEL[mode]}
           {t?.mode === 'flight' && (t.carrier || t.flightNumber) && ` · ${[t.carrier, t.flightNumber].filter(Boolean).join(' ')}`}
-          {t?.cost ? <span className="text-ok"> · ${t.cost.toFixed(2)}</span> : null}
+          {t?.cost ? (
+            <span className="text-ok" title={t.costSource === 'estimate' ? 'Estimated ticket price — type the real one, or paste the confirmation email' : undefined}>
+              {' '}· ${t.cost.toFixed(2)}{t.costSource === 'estimate' ? ' est.' : ''}
+            </span>
+          ) : null}
           {t?.mode === 'drive' && (t.tollCost ?? 0) > 0 && (t.tollSource === 'google' || (t.tollCost ?? 0) >= 1) && (
             <span title={t.tollSource === 'google' ? 'Toll price from Google' : 'Estimate from the regional toll rates (Google had no price) — Settings → Maps & Google'}>
               {' '}(tolls ${t.tollCost!.toFixed(2)}{t.tollSource === 'google' ? '' : ' est.'})
