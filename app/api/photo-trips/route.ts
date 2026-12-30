@@ -24,6 +24,8 @@ const city = z.object({
   lng: z.number().min(-180).max(180),
   /** on the way to/from home (lib/domain/photoTrips endCity): an airport when flown from/to */
   transit: z.boolean().optional(),
+  /** the airport a flight leaves from / lands at (lib/domain/photoTrips snapAirports) */
+  airport: z.object({ iata: z.string().regex(/^[A-Z]{3}$/), name: z.string().trim().min(1).max(200) }).nullish(),
 })
 const body = z.object({
   trips: z
@@ -54,8 +56,11 @@ const cityPlace = (c: z.infer<typeof city>, prev: PlaceInput | undefined): Place
   return placeSchema.parse({
     id: randomUUID(),
     name: c.city,
-    category: 'city',
-    location: { name: c.city, city: c.city, state: c.state ?? undefined, country: c.country ?? undefined, coords },
+    // an airport has no city, so it isn't counted as a city visited
+    category: c.airport ? 'airport' : 'city',
+    location: c.airport
+      ? { name: `${c.airport.name} (${c.airport.iata})`, state: c.state ?? undefined, country: c.country ?? undefined, coords }
+      : { name: c.city, city: c.city, state: c.state ?? undefined, country: c.country ?? undefined, coords },
     travel: prev ? { mode: hopMode(prev.location.coords, coords), auto: true } : undefined,
     visited: true,
   })

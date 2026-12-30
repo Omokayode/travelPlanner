@@ -142,7 +142,7 @@ export default function TravelEditor({ open, from, to, date, onClose, onSave }: 
               </div>
               <div>
                 <label className="tp-label" htmlFor="te-cost">Cost ($)</label>
-                <input id="te-cost" type="number" min={0} step="0.01" className="tp-input" value={t.cost ?? ''} onChange={(e) => set('cost', num(e.target.value))} />
+                <input id="te-cost" type="number" min={0} step="0.01" className="tp-input" value={t.cost ?? ''} onChange={(e) => setT((x) => ({ ...x, cost: num(e.target.value), costSource: undefined }))} />
               </div>
             </div>
           )}
@@ -194,7 +194,7 @@ export default function TravelEditor({ open, from, to, date, onClose, onSave }: 
             </div>
             <div>
               <label className="tp-label" htmlFor="te-tcost">Ticket cost ($)</label>
-              <input id="te-tcost" type="number" min={0} step="0.01" className="tp-input" value={t.cost ?? ''} onChange={(e) => set('cost', num(e.target.value))} />
+              <input id="te-tcost" type="number" min={0} step="0.01" className="tp-input" value={t.cost ?? ''} onChange={(e) => setT((x) => ({ ...x, cost: num(e.target.value), costSource: undefined }))} />
             </div>
           </div>
           <div>

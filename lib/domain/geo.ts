@@ -50,6 +50,31 @@ export function greatCircle(a: Coordinates, b: Coordinates, steps = 64): [number
   return out
 }
 
+/**
+ * A flight as it's drawn on the map: the great circle, bent sideways so a flight always reads as a
+ * curve — at US distances a great circle looks almost straight on a flat map. The bend is to the
+ * left of the direction of travel (`bend` × the length of the flight at the middle), so a flight
+ * out and the flight back curve to opposite sides instead of lying on top of each other.
+ */
+export function flightArc(a: Coordinates, b: Coordinates, steps = 48, bend = 0.12): [number, number][] {
+  const gc = greatCircle(a, b, steps)
+  if (gc.length < 3) return gc
+  const [lat0, lng0] = gc[0]
+  const [lat1, lng1] = gc[gc.length - 1]
+  const k = Math.cos(rad((lat0 + lat1) / 2)) || 1e-6
+  // chord in a locally square plane (x = longitude × cos(latitude)), and its left-hand normal
+  const dx = (lng1 - lng0) * k
+  const dy = lat1 - lat0
+  const len = Math.hypot(dx, dy)
+  if (!len) return gc
+  const nx = -dy / len
+  const ny = dx / len
+  return gc.map(([lat, lng], i) => {
+    const off = bend * len * Math.sin((Math.PI * i) / (gc.length - 1))
+    return [lat + ny * off, lng + (nx * off) / k] as [number, number]
+  })
+}
+
 /** Compass bearing in degrees (0 = north, 90 = east) from a to b. */
 export function bearing(a: Coordinates, b: Coordinates): number {
   const φ1 = rad(a.lat), φ2 = rad(b.lat), Δλ = rad(b.lng - a.lng)

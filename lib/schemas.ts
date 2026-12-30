@@ -62,6 +62,7 @@ export const travelSchema = z.object({
   tollCost: optMoney,
   tollSource: z.enum(['google', 'estimate']).nullish().transform((v) => v ?? undefined),
   cost: optMoney,
+  costSource: z.enum(['estimate']).nullish().transform((v) => v ?? undefined),
   carrier: optText(200),
   flightNumber: optText(40),
   bookingRef: optText(200),

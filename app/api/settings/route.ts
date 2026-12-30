@@ -8,6 +8,7 @@ import { poiCacheSummary } from '@/lib/server/poiCache'
 import { MAP_STYLE_IDS } from '@/lib/mapStyles'
 import { TOLL_PASSES, tollPassId } from '@/lib/domain/google'
 import { parseTollRates } from '@/lib/domain/tolls'
+import { parseFlightFare } from '@/lib/domain/fares'
 
 export const dynamic = 'force-dynamic' // never pre-render or cache at build time
 
@@ -65,6 +66,8 @@ const settingsInput = z
       .optional(),
     /** null = back to the built-in rates */
     tollRates: tollRates.nullable().optional(),
+    /** default flight ticket: dollars + dollars per mile; null = built-in */
+    flightFare: z.object({ base: z.number().min(0).max(5000), perMile: z.number().min(0).max(5) }).nullable().optional(),
   })
   .strip()
 
@@ -84,6 +87,8 @@ async function publicView(s: Stored) {
     tollPass: tollPassId(s.tollPass),
     tollRates: parseTollRates(s.tollRates),
     tollRatesCustom: s.tollRates != null,
+    flightFare: parseFlightFare(s.flightFare),
+    flightFareCustom: s.flightFare != null,
     googleServerKeySet: serverSet,
     googleMapsKeySet: mapsSet,
     googleMapsReady: serverSet && mapsSet,
@@ -98,7 +103,7 @@ async function publicView(s: Stored) {
 export const GET = handler(async () => NextResponse.json(await publicView(await load())))
 
 export const PUT = handler(async (req: NextRequest) => {
-  const { immichApiKey, clearImmichApiKey, googleServerKey, clearGoogleServerKey, googleMapsKey, clearGoogleMapsKey, tollRates: rates, ...rest } = await parseBody(req, settingsInput)
+  const { immichApiKey, clearImmichApiKey, googleServerKey, clearGoogleServerKey, googleMapsKey, clearGoogleMapsKey, tollRates: rates, flightFare: fare, ...rest } = await parseBody(req, settingsInput)
   const data: Prisma.AppSettingsUpdateInput = { ...rest }
   if (googleServerKey) data.googleServerKey = googleServerKey
   if (clearGoogleServerKey) data.googleServerKey = null
@@ -106,6 +111,7 @@ export const PUT = handler(async (req: NextRequest) => {
   if (clearGoogleMapsKey) data.googleMapsKey = null
   if (data.tollPass === '') data.tollPass = null
   if (rates !== undefined) data.tollRates = rates === null ? Prisma.DbNull : rates
+  if (fare !== undefined) data.flightFare = fare === null ? Prisma.DbNull : fare
   if (immichApiKey) data.immichApiKey = immichApiKey
   if (clearImmichApiKey) data.immichApiKey = null
   if (data.immichUrl === '') data.immichUrl = null

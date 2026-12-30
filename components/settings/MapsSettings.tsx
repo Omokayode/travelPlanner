@@ -7,6 +7,7 @@ import { Map as MapIcon, RefreshCw } from 'lucide-react'
 import { MAP_STYLES } from '@/lib/mapStyles'
 import { TOLL_PASSES } from '@/lib/domain/google'
 import { DEFAULT_TOLL_RATES, TOLL_REGIONS, type TollRates } from '@/lib/domain/tolls'
+import { DEFAULT_FLIGHT_FARE, estimateFare, type FlightFare } from '@/lib/domain/fares'
 import { streamApi, toast } from '@/lib/client'
 
 export interface MapsSettingsValue {
@@ -18,6 +19,8 @@ export interface MapsSettingsValue {
   poiCache?: { areas: number; pois: number } | null
   tollRates?: TollRates | null
   tollRatesCustom?: boolean
+  flightFare?: FlightFare | null
+  flightFareCustom?: boolean
 }
 
 export type MapsPatch = {
@@ -30,6 +33,7 @@ export type MapsPatch = {
   clearGoogleMapsKey?: boolean
   /** null = back to the built-in rates */
   tollRates?: TollRates | null
+  flightFare?: FlightFare | null
 }
 
 function KeyField({ label, help, isSet, onSave, onClear, id }: { label: string; help: string; isSet?: boolean; onSave: (k: string) => void; onClear: () => void; id: string }) {
@@ -103,7 +107,36 @@ function TollRatesEditor({ rates, custom, onSave }: { rates: TollRates; custom?:
   )
 }
 
-interface Recheck { drives: number; google: number; estimate: number; changed: number; kept: number; quota: boolean; before: number; after: number }
+/** Default flight ticket: base $ + ¢ per mile (one way), used for flights without a price. */
+function FlightFareEditor({ fare, custom, onSave }: { fare: FlightFare; custom?: boolean; onSave: (f: FlightFare | null) => void }) {
+  const [base, setBase] = useState(String(fare.base))
+  const [cents, setCents] = useState(cents1(fare.perMile))
+  useEffect(() => {
+    setBase(String(fare.base))
+    setCents(cents1(fare.perMile))
+  }, [fare])
+  const b = Number(base)
+  const c = Number(cents)
+  const ok = Number.isFinite(b) && b >= 0 && b <= 5000 && Number.isFinite(c) && c >= 0 && c <= 500
+  const parsed = { base: b, perMile: Math.round(c * 10) / 1000 }
+  return (
+    <div className="space-y-2">
+      <p className="tp-label">Flight price when you haven&apos;t entered one (one way)</p>
+      <div className="flex flex-wrap items-center gap-2 text-sm text-ink-2">
+        $<input aria-label="Flight base price in dollars" inputMode="decimal" className="tp-input py-1 px-2 w-20 text-sm" value={base} onChange={(e) => setBase(e.target.value)} />
+        +<input aria-label="Flight cents per mile" inputMode="decimal" className="tp-input py-1 px-2 w-20 text-sm" value={cents} onChange={(e) => setCents(e.target.value)} />¢ per mile
+        <button type="button" className="tp-btn text-xs" disabled={!ok} onClick={() => ok && onSave(parsed)}>Save</button>
+        {custom && <button type="button" className="tp-btn-ghost text-xs" onClick={() => onSave(null)}>Use built-in</button>}
+      </div>
+      <p className="text-xs text-ink-3">
+        {ok ? `1,000 miles ≈ $${estimateFare(1000, parsed)}. ` : ''}Shown as “est.” on the trip until you type the real price or paste the confirmation.
+      </p>
+    </div>
+  )
+}
+const cents1 = (dollars: number) => String(Math.round(dollars * 1000) / 10)
+
+interface Recheck { drives: number; google: number; estimate: number; changed: number; kept: number; quota: boolean; before: number; after: number; fares: number; faresTotal: number }
 
 /** Re-price the tolls of every saved drive. */
 function RecheckTolls() {
@@ -115,7 +148,7 @@ function RecheckTolls() {
     try {
       const r = await streamApi<Recheck>('/api/tolls/recheck', {}, 'result', setBusy)
       setResult(r)
-      toast.info(`Tolls re-checked on ${r.drives} drives`)
+      toast.info(`Re-checked ${r.drives} drives and ${r.fares} flights`)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not re-check tolls')
     } finally {
@@ -125,11 +158,12 @@ function RecheckTolls() {
   return (
     <div className="space-y-1">
       <button type="button" className="tp-btn-ghost text-xs inline-flex items-center gap-1.5" disabled={!!busy} onClick={run}>
-        <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} /> {busy || 'Re-check tolls on all trips'}
+        <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} /> {busy || 'Re-check tolls and flight prices on all trips'}
       </button>
       {result && (
         <p className="text-xs text-ink-3" role="status">
           {result.drives} drives: {result.google} priced by Google, {result.estimate} estimated; {result.changed} changed. Tolls in all trips ${result.before.toFixed(2)} → ${result.after.toFixed(2)}.
+          {result.fares > 0 && ` ${result.fares} flight${result.fares === 1 ? '' : 's'} without a price: estimated at $${Math.round(result.faresTotal).toLocaleString()} in all.`}
           {result.quota && ` Google's daily request limit was reached — ${result.kept} drive${result.kept === 1 ? '' : 's'} kept their earlier Google price; try again tomorrow for the rest.`}
         </p>
       )}
@@ -179,6 +213,7 @@ export default function MapsSettings({ value, onSave }: { value: MapsSettingsVal
       </div>
 
       <TollRatesEditor rates={value.tollRates ?? DEFAULT_TOLL_RATES} custom={value.tollRatesCustom} onSave={(r) => onSave({ tollRates: r })} />
+      <FlightFareEditor fare={value.flightFare ?? DEFAULT_FLIGHT_FARE} custom={value.flightFareCustom} onSave={(f) => onSave({ flightFare: f })} />
       <RecheckTolls />
 
       <div className="space-y-1">

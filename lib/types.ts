@@ -67,6 +67,8 @@ export interface Travel {
   tollSource?: 'google' | 'estimate'
   /** fuel + tolls for a drive; the ticket for a flight/train… */
   cost?: number
+  /** 'estimate': a flight's default ticket price (lib/domain/fares.ts), replaced by a real one */
+  costSource?: 'estimate'
   carrier?: string
   flightNumber?: string
   bookingRef?: string

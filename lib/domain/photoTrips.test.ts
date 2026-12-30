@@ -42,7 +42,8 @@ describe('findRuns', () => {
   })
   it('starts and ends at home when no photo says otherwise (assumed)', () => {
     expect(runs[1].from).toMatchObject({ label: 'Homeville, Wisconsin', home: true, assumed: true })
-    expect(runs[1].days[0].cities.map((c) => c.city)).toEqual(['Homeville', 'Dallas', 'Homeville'])
+    // a flight each way (over 600 miles): home airport and the nearest one to Dallas added
+    expect(runs[1].days[0].cities.map((c) => c.city)).toEqual(['Homeville', 'Milwaukee (MKE)', 'Dallas (DAL)', 'Dallas', 'Dallas (DAL)', 'Milwaukee (MKE)', 'Homeville'])
   })
   it('nothing near home, and nothing without a home', () => {
     expect(findRuns([pt('2026-05-01', '10:00', NEAR)], HOME, [])).toEqual([])
@@ -115,13 +116,13 @@ describe('where a trip started and ended', () => {
     expect(r).toHaveLength(1)
     expect(r[0].start).toBe('2026-11-21')
     expect(r[0].from).toMatchObject({ home: true, assumed: false, photoCity: 'New Berlin, Wisconsin' })
-    expect(r[0].days[0].cities.map((c) => c.city)).toEqual(['Homeville', 'Taft'])
+    expect(r[0].days[0].cities.map((c) => c.city)).toEqual(['Homeville', 'Milwaukee (MKE)', 'Orlando (MCO)']) // Taft is the airport
     expect(r[0].to).toMatchObject({ home: true, assumed: true })
   })
   it('a photo between home and the trip (an airport, a stop): home, then there', () => {
     const r = findRuns([at('2026-07-01T18:00:00', MEM), at('2026-07-02T12:00:00', TAFT)], HOME, [], { minMiles: 700 })
     expect(r[0].from).toMatchObject({ label: 'Memphis, Tennessee', home: false, viaHome: true })
-    expect(r[0].days[0].cities.map((c) => c.city)).toEqual(['Homeville', 'Memphis', 'Taft', 'Homeville'])
+    expect(r[0].days[0].cities.map((c) => c.city)).toEqual(['Homeville', 'Memphis', 'Memphis (MEM)', 'Orlando (MCO)', 'Milwaukee (MKE)', 'Homeville'])
   })
   it('a photo more than 48 hours before does not count', () => {
     const r = findRuns([at('2026-11-18T13:00:00', NEW_BERLIN), at('2026-11-22T12:00:00', TAFT)], HOME, [])
@@ -149,7 +150,8 @@ describe('flights in the photos', () => {
   })
   it('a trip ending at an airport near home: the airport, then home', () => {
     const r = findRuns(day, HOME, [])
-    expect(r[0].to).toMatchObject({ label: 'Schiller Park, Illinois', home: false, viaHome: true })
-    expect(r[0].days.slice(-1)[0].cities.map((c) => c.city)).toEqual(['Homeville', 'Taft', 'Schiller Park', 'Homeville'])
+    // landed at O'Hare (Schiller Park is the airport), then home
+    expect(r[0].to).toMatchObject({ label: 'Chicago (ORD)', home: false, viaHome: true })
+    expect(r[0].days.slice(-1)[0].cities.map((c) => c.city)).toEqual(['Homeville', 'Milwaukee (MKE)', 'Orlando (MCO)', 'Chicago (ORD)', 'Homeville'])
   })
 })

@@ -85,6 +85,8 @@ model AppSettings {
   hotelPreference String?
   /// trips from photos use only photos in this Immich album; null = "Captured by Me", "" = none (phone rule)
   photoAlbum      String?
+  /// default flight ticket {base, perMile} in dollars (lib/domain/fares.ts); null = built-in
+  flightFare      Json?
   updatedAt       DateTime @updatedAt
 }
 
@@ -179,6 +181,8 @@ model Place {
   /// "google" (Routes API) or "estimate" (regional rate × miles, lib/domain/tolls.ts)
   tollSource       String?
   travelCost       Decimal?      @db.Decimal(12, 2)
+  /// "estimate": a flight's default ticket price (lib/domain/fares.ts); null = typed in / from a confirmation
+  travelCostSource String?
   carrier          String?
   flightNumber     String?
   bookingRef       String?

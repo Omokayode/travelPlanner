@@ -3,11 +3,11 @@
 // components/map/FlightLeg.tsx — a flight drawn the way flight trackers do: a curved great-circle
 // path (solid to the plane, dashed after it), a plane at the middle pointing along the route, and
 // dark airport chips ("DALLAS (DFW)") at both ends. `coords` must already be the arc (lib/domain/geo
-// greatCircle); two points are turned into one here.
+// flightArc); two points are turned into one here.
 import { useMemo, type ReactNode } from 'react'
 import { Marker, Polyline, Popup } from 'react-leaflet'
 import L from 'leaflet'
-import { bearing, greatCircle } from '@/lib/domain/geo'
+import { bearing, flightArc } from '@/lib/domain/geo'
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
@@ -50,7 +50,7 @@ export default function FlightLeg({ coords, color, from, to, faded = false, labe
   const arc = useMemo(() => {
     if (coords.length > 2) return coords
     const [a, b] = coords
-    return greatCircle({ lat: a[0], lng: a[1] }, { lat: b[0], lng: b[1] }, 48)
+    return flightArc({ lat: a[0], lng: a[1] }, { lat: b[0], lng: b[1] }, 48)
   }, [coords])
   const mid = Math.floor(arc.length / 2)
   const flown = arc.slice(0, mid + 1)

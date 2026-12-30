@@ -14,6 +14,7 @@ import { haversineMiles } from '@/lib/domain/geo'
 import { driveCosts, fuelPrice, type GasPrices } from '@/lib/domain/fuel'
 import { googleKeys, routeTolls, type GoogleKeys } from '@/lib/server/google'
 import { parseTollRates, regionalToll, type TollRates } from '@/lib/domain/tolls'
+import { estimateFare, parseFlightFare, type FlightFare } from '@/lib/domain/fares'
 import prisma from '@/lib/db'
 
 /** drives shorter than this skip the toll lookup (city hops rarely have tolls) */
@@ -23,6 +24,18 @@ export const TOLL_LOOKUP_MILES = 10
 export async function savedTollRates(): Promise<TollRates> {
   const s = await prisma.appSettings.findUnique({ where: { id: 'singleton' }, select: { tollRates: true } }).catch(() => null)
   return parseTollRates(s?.tollRates)
+}
+
+/** Default flight ticket from Settings. */
+export async function savedFlightFare(): Promise<FlightFare> {
+  const s = await prisma.appSettings.findUnique({ where: { id: 'singleton' }, select: { flightFare: true } }).catch(() => null)
+  return parseFlightFare(s?.flightFare)
+}
+
+/** A flight without a ticket price gets the default one, marked as an estimate. */
+export function withFlightFare(t: Travel, fare: FlightFare): Travel {
+  if (t.mode !== 'flight' || t.cost != null || !t.distance) return t
+  return { ...t, cost: estimateFare(t.distance, fare), costSource: 'estimate' }
 }
 
 /** "lat,lng>lat,lng" with 5 decimals — the 1.7.0 migration builds the same string. */
@@ -51,6 +64,8 @@ export interface TravelContext {
   google?: GoogleKeys | null
   /** regional toll rates (Settings; looked up once per save when not given) */
   tollRates?: TollRates
+  /** default flight ticket (Settings; looked up once per save when not given) */
+  flightFare?: FlightFare
 }
 
 export interface PlannedPlace extends PlaceInput {
@@ -108,7 +123,8 @@ async function pool<T, R>(items: T[], limit: number, fn: (x: T, i: number) => Pr
 /** Fill in travel for a day's places (in order). Network calls happen here, outside any transaction. */
 export async function planTravel(places: PlaceInput[], ctx: TravelContext): Promise<PlannedPlace[]> {
   const google = ctx.google !== undefined ? ctx.google : await googleKeys().catch(() => null)
-  const c: TravelContext = { ...ctx, google, tollRates: ctx.tollRates ?? (await savedTollRates()) }
+  const c: TravelContext = { ...ctx, google, tollRates: ctx.tollRates ?? (await savedTollRates()), flightFare: ctx.flightFare ?? (await savedFlightFare()) }
+  const fare = c.flightFare!
   return pool(places, 4, async (p, i): Promise<PlannedPlace> => {
     if (i === 0) return { ...p, travel: undefined, travelKey: null }
     const prev = places[i - 1].location.coords
@@ -118,12 +134,12 @@ export async function planTravel(places: PlaceInput[], ctx: TravelContext): Prom
     if (given.auto === false) {
       // typed in: keep, only fill a missing distance
       const t = given.distance == null ? { ...given, distance: round(haversineMiles(prev, p.location.coords)) } : given
-      return { ...p, travel: t, travelKey: key }
+      return { ...p, travel: withFlightFare(t, fare), travelKey: key }
     }
     const was = ctx.stored.get(p.id)
     if (was && was.key === key && was.mode === given.mode && given.distance != null) {
       // same hop as before: keep its numbers (and the prices it was costed at)
-      return { ...p, travel: withDriveCosts(given, c, prev, p.location.coords), travelKey: key }
+      return { ...p, travel: withFlightFare(withDriveCosts(given, c, prev, p.location.coords), fare), travelKey: key }
     }
     // new or changed hop: route it and price it fresh
     const t: Travel = {
@@ -134,10 +150,12 @@ export async function planTravel(places: PlaceInput[], ctx: TravelContext): Prom
       fuelGallons: undefined,
       tollCost: undefined,
       tollSource: undefined,
-      cost: given.mode === 'drive' || given.mode === 'walk' ? undefined : given.cost,
+      // a flight keeps a real ticket price; an estimate is worked out again for the new hop
+      cost: given.mode === 'drive' || given.mode === 'walk' || given.costSource === 'estimate' ? undefined : given.cost,
+      costSource: undefined,
     }
     const toll =
       t.mode === 'drive' && (t.distance ?? 0) >= TOLL_LOOKUP_MILES && google?.serverKey ? await routeTolls(prev, p.location.coords, google) : null
-    return { ...p, travel: withDriveCosts(t, c, prev, p.location.coords, toll), travelKey: key }
+    return { ...p, travel: withFlightFare(withDriveCosts(t, c, prev, p.location.coords, toll), fare), travelKey: key }
   })
 }
