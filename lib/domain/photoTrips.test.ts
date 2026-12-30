@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { citiesOfDay, findRuns, hopMode, suggestForTrip, type PhotoPoint } from './photoTrips'
+import { cameraCounts, cameraName, citiesOfDay, dropInFlight, findRuns, hopMode, onlyCameras, photoDay, pickCameras, suggestForTrip, type PhotoPoint } from './photoTrips'
 
-const HOME = { lat: 43.04, lng: -87.91 } // a Midwest city
+const HOME = { label: 'Homeville, Wisconsin', coords: { lat: 43.04, lng: -87.91 } } // a Midwest city
 const FAY = { lat: 36.06, lng: -94.16, city: 'Fayetteville', state: 'Arkansas', country: 'United States' }
 const DAL = { lat: 32.78, lng: -96.8, city: 'Dallas', state: 'Texas', country: 'United States' }
 const NEAR = { lat: 42.9, lng: -88.0, city: 'Greenfield', state: 'Wisconsin', country: 'United States' }
@@ -40,6 +40,10 @@ describe('findRuns', () => {
     expect(runs.some((r) => r.start === '2026-04-01')).toBe(false)
     expect(runs[1].name).toBe('Dallas trip')
   })
+  it('starts and ends at home when no photo says otherwise (assumed)', () => {
+    expect(runs[1].from).toMatchObject({ label: 'Homeville, Wisconsin', home: true, assumed: true })
+    expect(runs[1].days[0].cities.map((c) => c.city)).toEqual(['Homeville', 'Dallas', 'Homeville'])
+  })
   it('nothing near home, and nothing without a home', () => {
     expect(findRuns([pt('2026-05-01', '10:00', NEAR)], HOME, [])).toEqual([])
     expect(findRuns(pts, null, [])).toEqual([])
@@ -64,5 +68,84 @@ describe('hopMode', () => {
   it('long jumps are flights', () => {
     expect(hopMode(FAY, DAL)).toBe('drive')
     expect(hopMode({ lat: 21.3, lng: -157.9 }, DAL)).toBe('flight')
+  })
+})
+
+describe('photoDay', () => {
+  it('before 4 am counts as the day before', () => {
+    expect(photoDay('2026-11-22T00:33:00')).toBe('2026-11-21')
+    expect(photoDay('2026-11-22T03:59:00')).toBe('2026-11-21')
+    expect(photoDay('2026-11-22T04:00:00')).toBe('2026-11-22')
+  })
+})
+
+describe('cameras', () => {
+  it('names a camera from make and model', () => {
+    expect(cameraName('Apple', 'iPhone Air')).toBe('Apple iPhone Air')
+    expect(cameraName('Canon', 'Canon EOS R6')).toBe('Canon EOS R6')
+    expect(cameraName('Apple', null)).toBeUndefined()
+  })
+  const mk = (camera?: string) => ({ ...pt('2026-11-22', '12:00', DAL), camera })
+  const pts = [...Array(8)].map(() => mk('Apple iPhone Air')).concat([mk('Apple iPhone 14 Plus'), mk('Apple iPhone 18 Pro'), mk(undefined)])
+  it('picks the camera with most photos plus remembered ones, drops photos without a camera', () => {
+    const counts = cameraCounts(pts)
+    expect(counts.map((c) => c.camera)).toEqual(['Apple iPhone Air', 'Apple iPhone 14 Plus', 'Apple iPhone 18 Pro'])
+    expect(pickCameras(counts)).toEqual(['Apple iPhone Air'])
+    expect(pickCameras(counts, ['Apple iPhone 18 Pro', 'Old Camera'])).toEqual(['Apple iPhone Air', 'Apple iPhone 18 Pro'])
+    // a small trip: 2 of yours, 1 shared — the shared camera never counts once you've picked
+    const small = cameraCounts([mk('Apple iPhone Air'), mk('Apple iPhone Air'), mk('Apple iPhone 14 Plus')])
+    expect(pickCameras(small, ['Apple iPhone Air'])).toEqual(['Apple iPhone Air'])
+    expect(pickCameras(small)).toEqual(['Apple iPhone Air'])
+    expect(onlyCameras(pts, ['Apple iPhone Air'])).toHaveLength(8)
+  })
+})
+
+describe('where a trip started and ended', () => {
+  const NEW_BERLIN = { lat: 42.98, lng: -88.11, city: 'New Berlin', state: 'Wisconsin', country: 'United States' }
+  const TAFT = { lat: 28.43, lng: -81.36, city: 'Taft', state: 'Florida', country: 'United States' }
+  const ORL = { lat: 28.54, lng: -81.38, city: 'Orlando', state: 'Florida', country: 'United States' }
+  const MEM = { lat: 35.15, lng: -90.05, city: 'Memphis', state: 'Tennessee', country: 'United States' }
+  const at = (time: string, where: Omit<PhotoPoint, 'assetId' | 'date' | 'time'>): PhotoPoint => ({ assetId: `b${++n}`, date: photoDay(time), time, ...where })
+  it('a photo near home before the trip: left from home that day; an overnight arrival is the same day', () => {
+    const r = findRuns([at('2026-11-21T13:24:00', NEW_BERLIN), at('2026-11-22T00:33:00', TAFT), at('2026-11-23T10:00:00', ORL)], HOME, [])
+    expect(r).toHaveLength(1)
+    expect(r[0].start).toBe('2026-11-21')
+    expect(r[0].from).toMatchObject({ home: true, assumed: false, photoCity: 'New Berlin, Wisconsin' })
+    expect(r[0].days[0].cities.map((c) => c.city)).toEqual(['Homeville', 'Taft'])
+    expect(r[0].to).toMatchObject({ home: true, assumed: true })
+  })
+  it('a photo between home and the trip (an airport, a stop): home, then there', () => {
+    const r = findRuns([at('2026-07-01T18:00:00', MEM), at('2026-07-02T12:00:00', TAFT)], HOME, [], { minMiles: 700 })
+    expect(r[0].from).toMatchObject({ label: 'Memphis, Tennessee', home: false, viaHome: true })
+    expect(r[0].days[0].cities.map((c) => c.city)).toEqual(['Homeville', 'Memphis', 'Taft', 'Homeville'])
+  })
+  it('a photo more than 48 hours before does not count', () => {
+    const r = findRuns([at('2026-11-18T13:00:00', NEW_BERLIN), at('2026-11-22T12:00:00', TAFT)], HOME, [])
+    expect(r[0].from.assumed).toBe(true)
+  })
+})
+
+describe('flights in the photos', () => {
+  const TAFT = { lat: 28.43, lng: -81.36, city: 'Taft', state: 'Florida' }
+  const GROVE = { lat: 28.56, lng: -81.85, city: 'Groveland', state: 'Florida' }
+  const LACO = { lat: 28.47, lng: -82.06, city: 'Lacoochee', state: 'Florida' }
+  const OHARE = { lat: 41.98, lng: -87.88, city: 'Schiller Park', state: 'Illinois' }
+  const at = (time: string, where: Omit<PhotoPoint, 'assetId' | 'date' | 'time'>): PhotoPoint => ({ assetId: `c${++n}`, date: photoDay(time), time, ...where })
+  const day = [
+    at('2026-11-25T16:55:00', TAFT),
+    at('2026-11-25T17:49:00', TAFT), // at the airport
+    at('2026-11-25T17:58:00', GROVE), // 35 mi in 9 minutes: in the air
+    at('2026-11-25T17:59:00', LACO),
+    at('2026-11-25T18:41:00', LACO), // stale fix in the air, next photo is 1,000 mi away
+    at('2026-11-25T19:09:00', OHARE),
+    at('2026-11-25T19:35:00', OHARE),
+  ]
+  it('drops photos taken in the air', () => {
+    expect(dropInFlight(day).map((p) => p.city)).toEqual(['Taft', 'Taft', 'Schiller Park', 'Schiller Park'])
+  })
+  it('a trip ending at an airport near home: the airport, then home', () => {
+    const r = findRuns(day, HOME, [])
+    expect(r[0].to).toMatchObject({ label: 'Schiller Park, Illinois', home: false, viaHome: true })
+    expect(r[0].days.slice(-1)[0].cities.map((c) => c.city)).toEqual(['Homeville', 'Taft', 'Schiller Park', 'Homeville'])
   })
 })

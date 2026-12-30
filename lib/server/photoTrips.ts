@@ -5,7 +5,7 @@ import 'server-only'
 import prisma from '@/lib/db'
 import { immichFetch, type ImmichConfig } from '@/lib/immich'
 import { searchPlaces } from '@/lib/osm'
-import { addDays, type PhotoPoint } from '@/lib/domain/photoTrips'
+import { addDays, cameraCounts, cameraName, onlyCameras, photoDay, pickCameras, type CameraCount, type PhotoPoint } from '@/lib/domain/photoTrips'
 import type { Coordinates } from '@/lib/types'
 
 const PAGE_SIZE = 1000
@@ -16,12 +16,12 @@ interface SearchAsset {
   localDateTime?: string
   fileCreatedAt?: string
   isTrashed?: boolean
-  exifInfo?: { latitude?: number | null; longitude?: number | null; city?: string | null; state?: string | null; country?: string | null }
+  exifInfo?: { latitude?: number | null; longitude?: number | null; city?: string | null; state?: string | null; country?: string | null; make?: string | null; model?: string | null }
 }
 
 /**
- * Photos (images and videos) taken from `from` to `to` (local dates, inclusive) that have GPS.
- * Searches a day wider on each side (UTC vs local time) and keeps the local dates in range.
+ * Photos (images and videos) with GPS whose trip day (photoDay: local date, before 4 am = the day
+ * before) is from `from` to `to`, inclusive. Searches a day wider on each side (UTC vs local time).
  */
 export async function photoPoints(cfg: ImmichConfig, from: string, to: string, onPage?: (photos: number) => void): Promise<PhotoPoint[]> {
   const out: PhotoPoint[] = []
@@ -44,7 +44,7 @@ export async function photoPoints(cfg: ImmichConfig, from: string, to: string, o
       const lat = a.exifInfo?.latitude
       const lng = a.exifInfo?.longitude
       const time = (a.localDateTime || a.fileCreatedAt || '').slice(0, 19)
-      const date = time.slice(0, 10)
+      const date = time ? photoDay(time) : ''
       if (a.isTrashed || lat == null || lng == null || !date || date < from || date > to) continue
       if (Math.abs(lat) < 1e-6 && Math.abs(lng) < 1e-6) continue // 0,0 = no real fix
       out.push({
@@ -56,6 +56,7 @@ export async function photoPoints(cfg: ImmichConfig, from: string, to: string, o
         city: a.exifInfo?.city || undefined,
         state: a.exifInfo?.state || undefined,
         country: a.exifInfo?.country || undefined,
+        camera: cameraName(a.exifInfo?.make, a.exifInfo?.model),
       })
     }
     onPage?.(out.length)
@@ -76,4 +77,31 @@ export async function homePosition(): Promise<{ label: string; coords: Coordinat
   } catch {
     return null
   }
+}
+
+/** Cameras you picked before (Settings, remembered from photo scans). */
+export async function savedCameras(): Promise<string[]> {
+  const s = await prisma.appSettings.findUnique({ where: { id: 'singleton' }, select: { photoCameras: true } }).catch(() => null)
+  return Array.isArray(s?.photoCameras) ? (s!.photoCameras as unknown[]).filter((c): c is string => typeof c === 'string') : []
+}
+
+/**
+ * Keep only photos from your cameras: `chosen` when given (and remembered for next time — cameras
+ * in these photos you didn't tick are forgotten, others kept), else the remembered ones plus the
+ * camera(s) that took most of these photos.
+ */
+export async function ownPhotos(points: PhotoPoint[], chosen?: string[] | null): Promise<{ points: PhotoPoint[]; cameras: (CameraCount & { mine: boolean })[] }> {
+  const counts = cameraCounts(points)
+  const remembered = await savedCameras()
+  let mine: string[]
+  if (chosen) {
+    mine = chosen.filter((c) => counts.some((x) => x.camera === c))
+    const present = new Set(counts.map((c) => c.camera))
+    const next = Array.from(new Set([...remembered.filter((c) => !present.has(c)), ...mine])).slice(0, 50)
+    await prisma.appSettings.upsert({ where: { id: 'singleton' }, create: { id: 'singleton', photoCameras: next }, update: { photoCameras: next } })
+  } else {
+    mine = pickCameras(counts, remembered)
+  }
+  const set = new Set(mine)
+  return { points: onlyCameras(points, mine), cameras: counts.map((c) => ({ ...c, mine: set.has(c.camera) })) }
 }

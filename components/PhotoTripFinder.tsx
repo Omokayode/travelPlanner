@@ -2,7 +2,9 @@
 
 // components/PhotoTripFinder.tsx — "Find trips in my photos": pick a date range (≤ 12 months), the app
 // reads only those photos in Immich and lists stretches of days more than 200 miles from home that
-// aren't trips yet. Rename, tick, Create. Nothing is saved before Create.
+// aren't trips yet, with where each started and ended. Only photos from your cameras count (ticked
+// under "Cameras"; images shared from other phones and screenshots are left out). Rename, tick,
+// Create. Nothing is saved before Create.
 import { useState } from 'react'
 import { Check, Images, Loader2, Search } from 'lucide-react'
 import Dialog from '@/components/ui/Dialog'
@@ -16,10 +18,26 @@ interface City {
   lat: number
   lng: number
   photos: number
+  transit?: boolean
+}
+interface End {
+  label: string
+  home: boolean
+  assumed: boolean
+  viaHome: boolean
+  photoTime?: string
+  photoCity?: string
+}
+interface Camera {
+  camera: string
+  photos: number
+  mine: boolean
 }
 interface Run {
   start: string
   end: string
+  from: End
+  to: End
   days: { date: string; cities: City[] }[]
   photos: number
   sampleAssetId: string
@@ -28,6 +46,16 @@ interface Run {
 }
 
 const fmt = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+const when = (t: string) =>
+  new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+/** "From Milwaukee (last photo New Berlin, Nov 21, 1:24 PM)" / "From Milwaukee (home, no photo before — assumed)" */
+const endText = (word: string, e: End) => {
+  const photo = e.photoTime
+    ? ` (${word === 'From' ? 'last photo before' : 'next photo'}: ${e.photoCity && e.photoCity !== e.label ? `${e.photoCity}, ` : ''}${when(e.photoTime)})`
+    : ''
+  return `${word} ${e.viaHome && word === 'From' ? 'home, via ' : ''}${e.label}${e.assumed ? ' (home — no photo, assumed)' : photo}${e.viaHome && word !== 'From' ? ', then home' : ''}`
+}
+
 const yearAgo = () => {
   const d = new Date()
   d.setFullYear(d.getFullYear() - 1)
@@ -42,16 +70,27 @@ export default function PhotoTripFinder({ onCreated }: { onCreated: () => void }
   const [progress, setProgress] = useState('')
   const [runs, setRuns] = useState<Run[] | null>(null)
   const [photos, setPhotos] = useState(0)
+  const [cameras, setCameras] = useState<Camera[]>([])
+  const [mine, setMine] = useState<Set<string>>(new Set())
+  const [camerasChanged, setCamerasChanged] = useState(false)
   const [names, setNames] = useState<Record<string, string>>({})
   const [picked, setPicked] = useState<Set<string>>(new Set())
 
-  async function scan() {
+  async function scan(withCameras?: string[]) {
     setBusy('scan')
     setRuns(null)
     try {
-      const r = await streamApi<{ photos: number; runs: Run[] }>('/api/photo-trips/scan', { from, to }, 'runs', setProgress)
+      const r = await streamApi<{ photos: number; cameras: Camera[]; runs: Run[] }>(
+        '/api/photo-trips/scan',
+        { from, to, ...(withCameras ? { cameras: withCameras } : {}) },
+        'runs',
+        setProgress,
+      )
       setRuns(r.runs)
       setPhotos(r.photos)
+      setCameras(r.cameras)
+      setMine(new Set(r.cameras.filter((c) => c.mine).map((c) => c.camera)))
+      setCamerasChanged(false)
       setNames(Object.fromEntries(r.runs.map((x) => [x.start, x.name])))
       setPicked(new Set())
     } catch (e) {
@@ -71,7 +110,7 @@ export default function PhotoTripFinder({ onCreated }: { onCreated: () => void }
         trips: chosen.map((x) => ({
           name: (names[x.start] || x.name).trim() || x.name,
           sampleAssetId: x.sampleAssetId,
-          days: x.days.map((d) => ({ date: d.date, cities: d.cities.map(({ city, state, country, lat, lng }) => ({ city, state, country, lat, lng })) })),
+          days: x.days.map((d) => ({ date: d.date, cities: d.cities.map(({ city, state, country, lat, lng, transit }) => ({ city, state, country, lat, lng, transit })) })),
         })),
       })
       toast.info(`${r.created.length} trip${r.created.length === 1 ? '' : 's'} created from photos`)
@@ -115,7 +154,7 @@ export default function PhotoTripFinder({ onCreated }: { onCreated: () => void }
               <label className="tp-label" htmlFor="pt-to">To</label>
               <input id="pt-to" type="date" className="tp-input min-w-0 w-full" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
             </div>
-            <button type="button" onClick={scan} disabled={!valid || busy !== ''} className="tp-btn-primary col-span-2 sm:col-span-1 justify-center">
+            <button type="button" onClick={() => scan()} disabled={!valid || busy !== ''} className="tp-btn-primary col-span-2 sm:col-span-1 justify-center">
               {busy === 'scan' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />} Scan
             </button>
           </div>
@@ -124,8 +163,36 @@ export default function PhotoTripFinder({ onCreated }: { onCreated: () => void }
 
           {runs && (
             <div className="space-y-2">
+              {cameras.length > 0 && (
+                <fieldset className="tp-card p-3 space-y-2">
+                  <legend className="tp-label px-1">Cameras — only photos taken with the ticked ones count</legend>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1">
+                    {cameras.map((c) => (
+                      <label key={c.camera} className="text-sm text-ink-2 inline-flex items-center gap-1.5">
+                        <input type="checkbox" className="accent-emerald-500 w-4 h-4" checked={mine.has(c.camera)}
+                          onChange={() => {
+                            setMine((prev) => {
+                              const next = new Set(prev)
+                              if (next.has(c.camera)) next.delete(c.camera)
+                              else next.add(c.camera)
+                              return next
+                            })
+                            setCamerasChanged(true)
+                          }} />
+                        {c.camera} <span className="text-ink-4">({c.photos})</span>
+                      </label>
+                    ))}
+                  </div>
+                  <p className="text-xs text-ink-4">Photos with no camera (screenshots, saved or shared images) never count. Your choice is remembered.</p>
+                  {camerasChanged && (
+                    <button type="button" className="tp-btn-ghost text-xs" disabled={!mine.size || busy !== ''} onClick={() => scan(Array.from(mine))}>
+                      <Search className="w-3.5 h-3.5" /> Scan again with these cameras
+                    </button>
+                  )}
+                </fieldset>
+              )}
               <div className="text-xs text-ink-4">
-                {photos.toLocaleString()} photos with a location · {runs.length} possible trip{runs.length === 1 ? '' : 's'}
+                {photos.toLocaleString()} photos from your cameras with a location · {runs.length} possible trip{runs.length === 1 ? '' : 's'}
               </div>
               {runs.length === 0 && <p className="text-sm text-ink-3">No new trips in these dates.</p>}
               <ul className="space-y-2 max-h-[50vh] overflow-y-auto">
@@ -147,6 +214,8 @@ export default function PhotoTripFinder({ onCreated }: { onCreated: () => void }
                         <div className="text-xs text-ink-2 truncate" title={cities.join(' → ')}>
                           {cities.join(' → ') || 'No city names in these photos'}
                         </div>
+                        <div className="text-xs text-ink-4">{endText('From', r.from)}</div>
+                        <div className="text-xs text-ink-4">{endText('Back to', r.to)}</div>
                       </div>
                     </li>
                   )

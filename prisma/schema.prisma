@@ -83,6 +83,8 @@ model AppSettings {
   tollRates       Json?
   /// hotel suggestions: "budget" (default when null) or "rated"
   hotelPreference String?
+  /// your cameras ("Apple iPhone Air"), remembered from photo scans — only their photos make trips
+  photoCameras    Json?
   updatedAt       DateTime @updatedAt
 }
 

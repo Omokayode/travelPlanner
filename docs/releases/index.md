@@ -6,6 +6,7 @@ anything to do when upgrading (database changes run by themselves when the conta
 
 | Version | Date | Highlights |
 |---|---|---|
+| [1.11.2](1.11.2.md) | 2026-12-30 | Trips from photos: only your camera, flights skipped, where a trip started and ended |
 | [1.11.1](1.11.1.md) | 2026-12-30 | Real toll prices from Google, regional toll estimates, re-check tolls |
 | [1.11.0](1.11.0.md) | 2026-12-30 | Flights drawn like a flight tracker, city labels, visit counts, rename trips, trips from photos |
 | [1.10.1](1.10.1.md) | 2026-11-28 | Map style switch works on phones |

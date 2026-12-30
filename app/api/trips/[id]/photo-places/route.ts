@@ -11,7 +11,7 @@ import { getImmichConfig, immichErrorMessage } from '@/lib/immich'
 import { placeSchema } from '@/lib/schemas'
 import { dayInclude, isoDate, recomputeVisitedCities, replaceDayPlaces, toDay } from '@/lib/server/store'
 import { planTravel, type PlannedPlace } from '@/lib/server/travel'
-import { homePosition, photoPoints } from '@/lib/server/photoTrips'
+import { homePosition, ownPhotos, photoPoints } from '@/lib/server/photoTrips'
 import { cityLabel } from '@/lib/domain/cities'
 import { hopMode, suggestForTrip } from '@/lib/domain/photoTrips'
 import type { Vehicle } from '@/lib/types'
@@ -39,8 +39,10 @@ export const GET = handler(async (_: NextRequest, { params }: Ctx) => {
     date: d.date,
     labels: d.places.map((p) => cityLabel(p)).filter((l): l is string => Boolean(l)),
   }))
-  const suggestions = suggestForTrip(points, days, home?.label)
-  return NextResponse.json({ photos: points.length, suggestions })
+  // only photos from your cameras (not images shared from other phones, not screenshots)
+  const own = await ownPhotos(points)
+  const suggestions = suggestForTrip(own.points, days, home?.label)
+  return NextResponse.json({ photos: own.points.length, cameras: own.cameras, suggestions })
 })
 
 const addBody = z.object({
