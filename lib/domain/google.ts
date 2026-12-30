@@ -25,18 +25,47 @@ export function tollFromRoute(route: { travelAdvisory?: { tollInfo?: { estimated
   return Math.round(prices.reduce((n, p) => n + moneyToNumber(p), 0) * 100) / 100
 }
 
+// Ids must match Google's TollPass enum exactly (Routes API, RouteModifiers) — a wrong id makes
+// Google reject the whole request. 1.11.1 fixed seven ids that were never valid.
 export const TOLL_PASSES: { id: string; label: string }[] = [
-  { id: 'US_IL_I_PASS', label: 'I-PASS (Illinois)' },
-  { id: 'US_IN_E_ZPASS', label: 'E-ZPass (Indiana)' },
-  { id: 'US_NY_EZPASS', label: 'E-ZPass (New York)' },
-  { id: 'US_PA_E_ZPASS', label: 'E-ZPass (Pennsylvania)' },
-  { id: 'US_OH_E_ZPASS', label: 'E-ZPass (Ohio)' },
-  { id: 'US_MA_EZPASS_MA', label: 'E-ZPass (Massachusetts)' },
+  { id: 'US_IL_IPASS', label: 'I-PASS (Illinois)' },
+  { id: 'US_IL_EZPASSIL', label: 'E-ZPass (Illinois)' },
+  { id: 'US_IN_EZPASSIN', label: 'E-ZPass (Indiana)' },
+  { id: 'US_MN_EZPASSMN', label: 'E-ZPass (Minnesota)' },
+  { id: 'US_OH_EZPASSOH', label: 'E-ZPass (Ohio)' },
+  { id: 'US_PA_EZPASSPA', label: 'E-ZPass (Pennsylvania)' },
+  { id: 'US_NY_EZPASSNY', label: 'E-ZPass (New York)' },
+  { id: 'US_NJ_EZPASSNJ', label: 'E-ZPass (New Jersey)' },
+  { id: 'US_MA_EZPASSMA', label: 'E-ZPass (Massachusetts)' },
+  { id: 'US_MD_EZPASSMD', label: 'E-ZPass (Maryland)' },
+  { id: 'US_VA_EZPASSVA', label: 'E-ZPass (Virginia)' },
+  { id: 'US_KS_KTAG', label: 'K-TAG (Kansas)' },
+  { id: 'US_TX_TXTAG', label: 'TxTag (Texas)' },
+  { id: 'US_TX_TOLLTAG', label: 'TollTag (Texas, NTTA)' },
+  { id: 'US_TX_EZTAG', label: 'EZ TAG (Texas, Houston)' },
   { id: 'US_FL_SUNPASS', label: 'SunPass (Florida)' },
-  { id: 'US_TX_TXTAG_TAG', label: 'TxTag (Texas)' },
+  { id: 'US_NC_PEACH_PASS', label: 'Peach Pass (Georgia / North Carolina)' },
   { id: 'US_CA_FASTRAK', label: 'FasTrak (California)' },
   { id: 'US_WA_GOOD_TO_GO', label: 'Good To Go (Washington)' },
 ]
+
+/** Ids saved before 1.11.1 that Google never accepted → the right one. */
+const OLD_TOLL_PASS: Record<string, string> = {
+  US_IL_I_PASS: 'US_IL_IPASS',
+  US_IN_E_ZPASS: 'US_IN_EZPASSIN',
+  US_NY_EZPASS: 'US_NY_EZPASSNY',
+  US_PA_E_ZPASS: 'US_PA_EZPASSPA',
+  US_OH_E_ZPASS: 'US_OH_EZPASSOH',
+  US_MA_EZPASS_MA: 'US_MA_EZPASSMA',
+  US_TX_TXTAG_TAG: 'US_TX_TXTAG',
+}
+
+/** A saved toll pass → a valid Google id, or null (unknown ids are dropped, not sent). */
+export function tollPassId(saved: string | null | undefined): string | null {
+  if (!saved) return null
+  const id = OLD_TOLL_PASS[saved] ?? saved
+  return TOLL_PASSES.some((t) => t.id === id) ? id : null
+}
 
 export interface Hotel {
   name: string

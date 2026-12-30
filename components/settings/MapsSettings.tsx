@@ -2,10 +2,12 @@
 
 // Settings → Maps & Google: default map style, Google keys (real tolls, hotels with ratings,
 // Google map tiles), toll pass, and how many OpenStreetMap places are cached.
-import { useState } from 'react'
-import { Map as MapIcon } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Map as MapIcon, RefreshCw } from 'lucide-react'
 import { MAP_STYLES } from '@/lib/mapStyles'
 import { TOLL_PASSES } from '@/lib/domain/google'
+import { DEFAULT_TOLL_RATES, TOLL_REGIONS, type TollRates } from '@/lib/domain/tolls'
+import { streamApi, toast } from '@/lib/client'
 
 export interface MapsSettingsValue {
   mapStyle?: string | null
@@ -14,6 +16,8 @@ export interface MapsSettingsValue {
   googleServerKeySet?: boolean
   googleMapsKeySet?: boolean
   poiCache?: { areas: number; pois: number } | null
+  tollRates?: TollRates | null
+  tollRatesCustom?: boolean
 }
 
 export type MapsPatch = {
@@ -24,6 +28,8 @@ export type MapsPatch = {
   clearGoogleServerKey?: boolean
   googleMapsKey?: string
   clearGoogleMapsKey?: boolean
+  /** null = back to the built-in rates */
+  tollRates?: TollRates | null
 }
 
 function KeyField({ label, help, isSet, onSave, onClear, id }: { label: string; help: string; isSet?: boolean; onSave: (k: string) => void; onClear: () => void; id: string }) {
@@ -48,6 +54,85 @@ function KeyField({ label, help, isSet, onSave, onClear, id }: { label: string; 
         )}
       </div>
       <p className="text-xs text-ink-3">{help}</p>
+    </div>
+  )
+}
+
+const cents = (dollars: number) => String(Math.round(dollars * 1000) / 10)
+
+/** Regional toll rates (¢ per mile, tag and cash) for drives Google can't price. */
+function TollRatesEditor({ rates, custom, onSave }: { rates: TollRates; custom?: boolean; onSave: (r: TollRates | null) => void }) {
+  const toForm = (r: TollRates) => Object.fromEntries(TOLL_REGIONS.map(({ id }) => [id, { tag: cents(r[id].tag), cash: cents(r[id].cash) }])) as Record<string, { tag: string; cash: string }>
+  const [form, setForm] = useState(() => toForm(rates))
+  useEffect(() => setForm(toForm(rates)), [rates])
+  const parsed = (): TollRates | null => {
+    const out = JSON.parse(JSON.stringify(DEFAULT_TOLL_RATES)) as TollRates
+    for (const { id } of TOLL_REGIONS) {
+      for (const k of ['tag', 'cash'] as const) {
+        const v = Number(form[id][k])
+        if (!Number.isFinite(v) || v < 0 || v > 100) return null
+        out[id][k] = Math.round(v * 10) / 1000
+      }
+    }
+    return out
+  }
+  const valid = parsed()
+  return (
+    <div className="space-y-2">
+      <p className="tp-label">Toll estimate when Google has no price (¢ per mile)</p>
+      <div className="grid grid-cols-[1fr_4.5rem_4.5rem] gap-x-2 gap-y-1 items-center text-sm">
+        <span className="text-xs text-ink-3">Region</span>
+        <span className="text-xs text-ink-3">With pass</span>
+        <span className="text-xs text-ink-3">Cash</span>
+        {TOLL_REGIONS.map((r) => (
+          <div key={r.id} className="contents">
+            <span title={r.hint} className="text-ink-2 truncate">{r.label}</span>
+            {(['tag', 'cash'] as const).map((k) => (
+              <input key={k} aria-label={`${r.label} ${k === 'tag' ? 'with pass' : 'cash'} cents per mile`} inputMode="decimal" className="tp-input py-1 px-2 text-sm"
+                value={form[r.id][k]} onChange={(e) => setForm((f) => ({ ...f, [r.id]: { ...f[r.id], [k]: e.target.value } }))} />
+            ))}
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="tp-btn text-xs" disabled={!valid} onClick={() => valid && onSave(valid)}>Save rates</button>
+        {custom && <button type="button" className="tp-btn-ghost text-xs" onClick={() => onSave(null)}>Use built-in rates</button>}
+      </div>
+      <p className="text-xs text-ink-3">Split along each drive&apos;s route, so a drive through two regions pays each region&apos;s rate for its miles. Used only when Google has no price — when Google says a route has no tolls, it stays $0.</p>
+    </div>
+  )
+}
+
+interface Recheck { drives: number; google: number; estimate: number; changed: number; kept: number; quota: boolean; before: number; after: number }
+
+/** Re-price the tolls of every saved drive. */
+function RecheckTolls() {
+  const [busy, setBusy] = useState<string | null>(null)
+  const [result, setResult] = useState<Recheck | null>(null)
+  const run = async () => {
+    setBusy('Starting…')
+    setResult(null)
+    try {
+      const r = await streamApi<Recheck>('/api/tolls/recheck', {}, 'result', setBusy)
+      setResult(r)
+      toast.info(`Tolls re-checked on ${r.drives} drives`)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not re-check tolls')
+    } finally {
+      setBusy(null)
+    }
+  }
+  return (
+    <div className="space-y-1">
+      <button type="button" className="tp-btn-ghost text-xs inline-flex items-center gap-1.5" disabled={!!busy} onClick={run}>
+        <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} /> {busy || 'Re-check tolls on all trips'}
+      </button>
+      {result && (
+        <p className="text-xs text-ink-3" role="status">
+          {result.drives} drives: {result.google} priced by Google, {result.estimate} estimated; {result.changed} changed. Tolls in all trips ${result.before.toFixed(2)} → ${result.after.toFixed(2)}.
+          {result.quota && ` Google's daily request limit was reached — ${result.kept} drive${result.kept === 1 ? '' : 's'} kept their earlier Google price; try again tomorrow for the rest.`}
+        </p>
+      )}
     </div>
   )
 }
@@ -88,10 +173,13 @@ export default function MapsSettings({ value, onSave }: { value: MapsSettingsVal
         </select>
         <p className="text-xs text-ink-3">
           {value.googleServerKeySet
-            ? 'Drives over 10 miles get their toll price from Google; use "Recalculate" on a drive to update an old one.'
-            : 'Without a Google key, tolls are a rough estimate from the distance.'}
+            ? 'Drives over 10 miles get their toll price from Google (pass price with a pass, else cash / pay-by-plate).'
+            : 'Without a Google key, tolls are estimated from the regional rates below.'}
         </p>
       </div>
+
+      <TollRatesEditor rates={value.tollRates ?? DEFAULT_TOLL_RATES} custom={value.tollRatesCustom} onSave={(r) => onSave({ tollRates: r })} />
+      <RecheckTolls />
 
       <div className="space-y-1">
         <label className="tp-label" htmlFor="hotel-pref">Hotel suggestions</label>
