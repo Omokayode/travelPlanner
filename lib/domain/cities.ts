@@ -29,3 +29,14 @@ export function visitedCities(days: Pick<Day, 'dayNumber' | 'visited' | 'places'
 
 /** "City, State" → "City" for compact chips. */
 export const cityName = (label: string) => label.split(',')[0]
+
+/**
+ * Separate stays in a city during one trip: each run of consecutive day numbers is one visit.
+ * Days 7 and 9 = 2 visits (passed through twice); days 1–5 = 1 visit (one stay of five days).
+ */
+export function countStays(dayNumbers: number[]): number {
+  const days = Array.from(new Set(dayNumbers)).sort((a, b) => a - b)
+  let stays = 0
+  for (let i = 0; i < days.length; i++) if (i === 0 || days[i] !== days[i - 1] + 1) stays++
+  return stays
+}

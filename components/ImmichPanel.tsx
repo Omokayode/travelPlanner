@@ -5,6 +5,7 @@ import { Loader2, Camera, Settings as SettingsIcon, ImageOff, Image as ImageIcon
 import Lightbox from '@/components/ui/Lightbox'
 import { api, reportError, toast } from '@/lib/client'
 import Link from 'next/link'
+import PhotoPlaces from '@/components/PhotoPlaces'
 
 interface Album {
   id: string
@@ -28,6 +29,8 @@ interface Props {
   /** … or the trip's date range (trip page) */
   startDate?: string
   endDate?: string
+  /** trip page: called after places from photos were added (reload the trip) */
+  onPlacesAdded?: () => void
 }
 
 // Optional per-trip album filter, remembered in this browser. '' = all photos from those dates.
@@ -41,7 +44,7 @@ function readSavedAlbum(tripId: string): string {
   }
 }
 
-export default function ImmichPanel({ tripId, dayDate, startDate, endDate }: Props) {
+export default function ImmichPanel({ tripId, dayDate, startDate, endDate, onPlacesAdded }: Props) {
   const from = dayDate || startDate || ''
   const to = dayDate || endDate || from
 
@@ -163,6 +166,8 @@ export default function ImmichPanel({ tripId, dayDate, startDate, endDate }: Pro
           </Link>
         </div>
       </div>
+
+      {!dayDate && configured && <PhotoPlaces tripId={tripId} onAdded={onPlacesAdded} />}
 
       {error && <div className="text-sm text-danger bg-red-500/10 rounded-xl px-3 py-2">{error}</div>}
 

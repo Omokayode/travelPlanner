@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { Plus, Map, TrendingUp, Globe, Sparkles } from 'lucide-react'
 import Navbar from '@/components/Navbar'
 import TripCard, { TripCardSkeleton } from '@/components/TripCard'
+import PhotoTripFinder from '@/components/PhotoTripFinder'
 import { Trip } from '@/lib/types'
 import { overallStats, tripStats, tripStatus, type TripStatus } from '@/lib/domain/trip'
 import { todayLocal } from '@/lib/domain/dates'
@@ -15,6 +16,7 @@ import { useAppSettings } from '@/lib/useAppSettings'
 export default function HomePage() {
   const [trips, setTrips] = useState<Trip[]>([])
   const [loading, setLoading] = useState(true)
+  const [reload, setReload] = useState(0)
   const settings = useAppSettings()
 
   useEffect(() => {
@@ -26,7 +28,7 @@ export default function HomePage() {
     return () => {
       alive = false
     }
-  }, [])
+  }, [reload])
 
   const handleDelete = async (id: string) => {
     try {
@@ -81,10 +83,13 @@ export default function HomePage() {
                 {loading ? ' ' : `${trips.length} trip${trips.length !== 1 ? 's' : ''}`}
               </p>
             </div>
-            <Link href="/trips/new" className="hidden md:inline-flex tp-btn-primary rounded-xl">
-              <Plus className="w-4 h-4" />
-              New trip
-            </Link>
+            <div className="flex items-center gap-2">
+              {settings?.immichConfigured && <PhotoTripFinder onCreated={() => setReload((n) => n + 1)} />}
+              <Link href="/trips/new" className="hidden md:inline-flex tp-btn-primary rounded-xl">
+                <Plus className="w-4 h-4" />
+                New trip
+              </Link>
+            </div>
           </div>
 
           {(totalStats.miles > 0 || totalStats.cities > 0) && (

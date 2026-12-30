@@ -1,9 +1,13 @@
 // components/WorldMap.tsx — all trips on one map (loaded client-side only; see app/map/page.tsx).
+// Cities: a dot + a name chip with the number of visits (labels for every city from zoom 5, only the
+// most visited below that). Flights: great-circle arcs with a plane and airport chips (FlightLeg).
+// Stops and lodgings: clustered.
 'use client'
 
-import { useEffect, useMemo } from 'react'
-import { MapContainer, Polyline, Popup, ZoomControl, useMap } from 'react-leaflet'
+import { useEffect, useMemo, useState } from 'react'
+import { MapContainer, Polyline, Popup, ZoomControl, useMap, useMapEvents } from 'react-leaflet'
 import MapTiles from '@/components/map/MapTiles'
+import FlightLeg from '@/components/map/FlightLeg'
 import L from 'leaflet'
 import 'leaflet.markercluster'
 import 'leaflet.markercluster/dist/MarkerCluster.css'
@@ -15,7 +19,7 @@ export interface MapTrip {
   color: string
   startDate: string
   endDate: string
-  legs: { id: string; dayId: string; dayNumber: number; mode: TransportMode; label: string; coords: [number, number][] }[]
+  legs: { id: string; dayId: string; dayNumber: number; mode: TransportMode; label: string; coords: [number, number][]; from?: string; to?: string }[]
   stops: { id: string; dayId: string; name: string; type: string; lat: number; lng: number }[]
   lodgings: { id: string; name: string; city: string | null; lat: number; lng: number; checkIn: string }[]
 }
@@ -25,7 +29,10 @@ export interface MapPlace {
   country?: string
   lat: number
   lng: number
+  /** separate stays (consecutive days in a trip count once) */
   visits: number
+  /** days spent there */
+  days: number
   trips: { id: string; name: string }[]
 }
 export interface Layers {
@@ -38,8 +45,62 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 const PIN = 'display:flex;align-items:center;justify-content:center;border-radius:9999px;font-size:13px;'
 
-/** Markers for places/stops/lodgings in one clustered layer, rebuilt when the data changes. */
-function ClusterLayer({ trips, places, layers }: { trips: MapTrip[]; places: MapPlace[]; layers: Layers }) {
+/** Below this zoom only the TOP_LABELS most visited cities show their name. */
+const LABEL_ZOOM = 5
+const TOP_LABELS = 8
+
+function cityIcon(p: MapPlace, labelled: boolean) {
+  const size = Math.min(16, 9 + p.visits)
+  const chip = labelled
+    ? `<div style="position:absolute;left:${size / 2 + 4}px;top:50%;transform:translateY(-50%);white-space:nowrap;padding:2px 6px;border-radius:5px;
+        background:rgb(17 24 39/.88);color:#fff;font:600 11px/1.2 system-ui,sans-serif;box-shadow:0 1px 3px rgb(0 0 0/.35)">${esc(p.name)}
+        <span style="color:#6ee7b7;font-weight:700">· ${p.visits}</span></div>`
+    : ''
+  return L.divIcon({
+    className: '',
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+    html: `<div style="position:relative;width:${size}px;height:${size}px;border-radius:9999px;background:#10b981;border:2px solid #fff;box-shadow:0 1px 4px rgb(0 0 0/.45)">${chip}</div>`,
+  })
+}
+
+/** Every city you've been to, with its name and visits; popups list days and trips. */
+function CityLayer({ places, show }: { places: MapPlace[]; show: boolean }) {
+  const map = useMap()
+  useEffect(() => {
+    if (!show) return
+    const top = new Set([...places].sort((a, b) => b.visits - a.visits || b.days - a.days).slice(0, TOP_LABELS))
+    const group = L.layerGroup()
+    const markers = places.map((p) => {
+      const m = L.marker([p.lat, p.lng], { icon: cityIcon(p, top.has(p) || map.getZoom() >= LABEL_ZOOM), title: p.name, riseOnHover: true })
+      m.bindPopup(
+        `<div style="min-width:160px"><strong>${esc(p.name)}</strong>${p.state ? `, ${esc(p.state)}` : ''}<br>` +
+          `<span style="opacity:.7">${p.visits} visit${p.visits === 1 ? '' : 's'} · ${p.days} day${p.days === 1 ? '' : 's'}</span><br>` +
+          p.trips.map((t) => `<a href="/trips/${encodeURIComponent(t.id)}" style="color:#10b981">${esc(t.name)}</a>`).join('<br>') +
+          '</div>',
+      )
+      group.addLayer(m)
+      return { m, p }
+    })
+    let labelledAll = map.getZoom() >= LABEL_ZOOM
+    const onZoom = () => {
+      const all = map.getZoom() >= LABEL_ZOOM
+      if (all === labelledAll) return
+      labelledAll = all
+      for (const { m, p } of markers) m.setIcon(cityIcon(p, all || top.has(p)))
+    }
+    map.on('zoomend', onZoom)
+    map.addLayer(group)
+    return () => {
+      map.off('zoomend', onZoom)
+      map.removeLayer(group)
+    }
+  }, [map, places, show])
+  return null
+}
+
+/** Markers for stops/lodgings in one clustered layer, rebuilt when the data changes. */
+function ClusterLayer({ trips, layers }: { trips: MapTrip[]; layers: Layers }) {
   const map = useMap()
   useEffect(() => {
     const group = L.markerClusterGroup({
@@ -52,27 +113,6 @@ function ClusterLayer({ trips, places, layers }: { trips: MapTrip[]; places: Map
           iconSize: [36, 36],
         }),
     })
-    if (layers.places) {
-      for (const p of places) {
-        const size = Math.min(30, 18 + p.visits * 2)
-        const m = L.marker([p.lat, p.lng], {
-          icon: L.divIcon({
-            html: `<div style="${PIN}width:${size}px;height:${size}px;background:#10b981;color:#fff;font-size:11px;font-weight:600;border:2px solid #fff;box-shadow:0 1px 4px rgb(0 0 0/.4)">${p.visits > 1 ? p.visits : ''}</div>`,
-            className: '',
-            iconSize: [size, size],
-            iconAnchor: [size / 2, size / 2],
-          }),
-          title: p.name,
-        })
-        m.bindPopup(
-          `<div style="min-width:160px"><strong>${esc(p.name)}</strong>${p.state ? `, ${esc(p.state)}` : ''}<br>` +
-            `<span style="opacity:.7">${p.visits} visit${p.visits === 1 ? '' : 's'}</span><br>` +
-            p.trips.map((t) => `<a href="/trips/${encodeURIComponent(t.id)}" style="color:#10b981">${esc(t.name)}</a>`).join('<br>') +
-            '</div>',
-        )
-        group.addLayer(m)
-      }
-    }
     for (const t of trips) {
       if (layers.stops) {
         for (const s of t.stops) {
@@ -109,8 +149,32 @@ function ClusterLayer({ trips, places, layers }: { trips: MapTrip[]; places: Map
     return () => {
       map.removeLayer(group)
     }
-  }, [map, trips, places, layers])
+  }, [map, trips, layers])
   return null
+}
+
+/** Flights: arcs and planes always; airport chips only when zoomed in (all trips at once would pile up). */
+function Flights({ trips }: { trips: MapTrip[] }) {
+  const [zoom, setZoom] = useState(4)
+  const map = useMapEvents({ zoomend: () => setZoom(map.getZoom()) })
+  useEffect(() => setZoom(map.getZoom()), [map])
+  return (
+    <>
+      {trips.flatMap((t) =>
+        t.legs
+          .filter((l) => l.mode === 'flight')
+          .map((l) => (
+            <FlightLeg key={l.id} coords={l.coords} color={t.color} from={l.from} to={l.to} weight={2.5} labels={zoom >= LABEL_ZOOM}>
+              <strong>{t.name}</strong>
+              <br />
+              <a href={`/trips/${t.id}/day/${l.dayId}`} style={{ color: '#10b981' }}>
+                Day {l.dayNumber}: {l.label}
+              </a>
+            </FlightLeg>
+          )),
+      )}
+    </>
+  )
 }
 
 function FitAll({ bounds }: { bounds: L.LatLngBounds | null }) {
@@ -133,11 +197,11 @@ export default function WorldMap({ trips, places, layers }: { trips: MapTrip[]; 
       <ZoomControl position="bottomright" />
       <FitAll bounds={bounds} />
       {trips.flatMap((t) =>
-        t.legs.map((l) => (
+        t.legs.filter((l) => l.mode !== 'flight').map((l) => (
           <Polyline
             key={l.id}
             positions={l.coords}
-            pathOptions={{ color: t.color, weight: 3, opacity: 0.85, dashArray: l.mode === 'flight' ? '6 6' : undefined }}
+            pathOptions={{ color: t.color, weight: 3, opacity: 0.85 }}
           >
             <Popup>
               <strong>{t.name}</strong>
@@ -149,7 +213,9 @@ export default function WorldMap({ trips, places, layers }: { trips: MapTrip[]; 
           </Polyline>
         )),
       )}
-      <ClusterLayer trips={trips} places={places} layers={layers} />
+      <Flights trips={trips} />
+      <CityLayer places={places} show={layers.places} />
+      <ClusterLayer trips={trips} layers={layers} />
     </MapContainer>
   )
 }

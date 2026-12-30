@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { haversineMiles } from '@/lib/domain/geo'
+import { greatCircle, haversineMiles } from '@/lib/domain/geo'
 import { searchPlaces } from '@/lib/osm'
 
 // OpenSky Network - completely free, no API key required
@@ -15,31 +15,6 @@ async function getAirportCoords(icao: string): Promise<{ lat: number; lng: numbe
   } catch {
     return null
   }
-}
-
-function greatCircleArc(
-  from: { lat: number; lng: number },
-  to: { lat: number; lng: number },
-  steps = 60
-): [number, number][] {
-  const toRad = (d: number) => (d * Math.PI) / 180
-  const toDeg = (r: number) => (r * 180) / Math.PI
-  const lat1 = toRad(from.lat), lon1 = toRad(from.lng)
-  const lat2 = toRad(to.lat), lon2 = toRad(to.lng)
-  const d = 2 * Math.asin(Math.sqrt(
-    Math.sin((lat2 - lat1) / 2) ** 2 +
-    Math.cos(lat1) * Math.cos(lat2) * Math.sin((lon2 - lon1) / 2) ** 2
-  ))
-  if (d === 0) return [[from.lat, from.lng], [to.lat, to.lng]]
-  return Array.from({ length: steps + 1 }, (_, i) => {
-    const f = i / steps
-    const A = Math.sin((1 - f) * d) / Math.sin(d)
-    const B = Math.sin(f * d) / Math.sin(d)
-    const x = A * Math.cos(lat1) * Math.cos(lon1) + B * Math.cos(lat2) * Math.cos(lon2)
-    const y = A * Math.cos(lat1) * Math.sin(lon1) + B * Math.cos(lat2) * Math.sin(lon2)
-    const z = A * Math.sin(lat1) + B * Math.sin(lat2)
-    return [toDeg(Math.atan2(z, Math.sqrt(x ** 2 + y ** 2))), toDeg(Math.atan2(y, x))] as [number, number]
-  })
 }
 
 export async function GET(req: NextRequest) {
@@ -84,7 +59,7 @@ export async function GET(req: NextRequest) {
     const airlineCode = flightNumber.replace(/\d+/, '')
 
     // Build great-circle arc
-    const trackPoints = origin && dest ? greatCircleArc(origin, dest) : []
+    const trackPoints = origin && dest ? greatCircle(origin, dest, 60) : []
 
     // Estimate duration from distance (rough: ~500mph cruise)
     let durationMinutes = null
