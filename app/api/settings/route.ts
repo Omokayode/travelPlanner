@@ -6,7 +6,8 @@ import { handler, parseBody } from '@/lib/http'
 import { recomputeVisitedCities } from '@/lib/server/store'
 import { poiCacheSummary } from '@/lib/server/poiCache'
 import { MAP_STYLE_IDS } from '@/lib/mapStyles'
-import { TOLL_PASSES } from '@/lib/domain/google'
+import { TOLL_PASSES, tollPassId } from '@/lib/domain/google'
+import { parseTollRates } from '@/lib/domain/tolls'
 
 export const dynamic = 'force-dynamic' // never pre-render or cache at build time
 
@@ -20,6 +21,10 @@ const vehicle = z.object({
 })
 
 const price = z.number().nonnegative().max(50).nullable().optional()
+
+/** $/mile with a tag and cash, per toll region (Settings → Maps & Google) */
+const rate = z.object({ tag: z.number().min(0).max(1), cash: z.number().min(0).max(1) })
+const tollRates = z.object({ east: rate, midwest: rate, south: rate, west: rate })
 
 // Every field optional: the page sends only what changed (or the whole object, minus the key).
 const settingsInput = z
@@ -56,6 +61,8 @@ const settingsInput = z
       .refine((v) => v === '' || TOLL_PASSES.some((t) => t.id === v), 'unknown toll pass')
       .nullable()
       .optional(),
+    /** null = back to the built-in rates */
+    tollRates: tollRates.nullable().optional(),
   })
   .strip()
 
@@ -72,6 +79,9 @@ async function publicView(s: Stored) {
   const mapsSet = Boolean(googleMapsKey || process.env.GOOGLE_MAPS_KEY)
   return {
     ...rest,
+    tollPass: tollPassId(s.tollPass),
+    tollRates: parseTollRates(s.tollRates),
+    tollRatesCustom: s.tollRates != null,
     googleServerKeySet: serverSet,
     googleMapsKeySet: mapsSet,
     googleMapsReady: serverSet && mapsSet,
@@ -86,13 +96,14 @@ async function publicView(s: Stored) {
 export const GET = handler(async () => NextResponse.json(await publicView(await load())))
 
 export const PUT = handler(async (req: NextRequest) => {
-  const { immichApiKey, clearImmichApiKey, googleServerKey, clearGoogleServerKey, googleMapsKey, clearGoogleMapsKey, ...rest } = await parseBody(req, settingsInput)
+  const { immichApiKey, clearImmichApiKey, googleServerKey, clearGoogleServerKey, googleMapsKey, clearGoogleMapsKey, tollRates: rates, ...rest } = await parseBody(req, settingsInput)
   const data: Prisma.AppSettingsUpdateInput = { ...rest }
   if (googleServerKey) data.googleServerKey = googleServerKey
   if (clearGoogleServerKey) data.googleServerKey = null
   if (googleMapsKey) data.googleMapsKey = googleMapsKey
   if (clearGoogleMapsKey) data.googleMapsKey = null
   if (data.tollPass === '') data.tollPass = null
+  if (rates !== undefined) data.tollRates = rates === null ? Prisma.DbNull : rates
   if (immichApiKey) data.immichApiKey = immichApiKey
   if (clearImmichApiKey) data.immichApiKey = null
   if (data.immichUrl === '') data.immichUrl = null

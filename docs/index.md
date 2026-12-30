@@ -6,7 +6,7 @@ get from one to the next: drives and walks are routed on the map, flights and tr
 entered. Around that sit fuel and toll costs, lodging, a packing list, a budget with expenses,
 weather, and photos from your own Immich.
 
-**Current version: [1.11.0](releases/1.11.0.md)** · [All release notes](releases/index.md) ·
+**Current version: [1.11.1](releases/1.11.1.md)** · [All release notes](releases/index.md) ·
 [Source on GitHub](https://github.com/Omokayode/travelPlanner)
 
 ## What it does
@@ -16,7 +16,7 @@ weather, and photos from your own Immich.
   city, matched to your interests and pace. An optional AI (your own Ollama) can read the request
   and arrange the days; places always come from Wikipedia and OpenStreetMap, never invented.
 - **Days as ordered places** with the travel between them: miles, time, fuel and tolls (real toll
-  prices with a Google key), a map of the day you're reading, and Google/Apple Maps links.
+  prices with a Google key, regional estimates otherwise), a map of the day you're reading, and Google/Apple Maps links.
 - **Where to stay** — budget-first hotel suggestions per city, "book direct" links that open the
   chain's own site with your dates, Booking.com, and Airbnb/Vrbo searches for the same nights.
 - **Budget** worked out from the trip (fuel, tolls, tickets, lodging) next to what you actually

@@ -5,7 +5,7 @@
 // routed again: drives via OSRM (straight line × 1.25 at 50 mph if OSRM is down), walks at
 // 3 mph, flights/trains/buses/ferries as the crow flies at a typical speed. Drives get fuel and
 // toll prices from the trip's vehicle and the saved gas prices (tolls from Google's Routes API
-// when a server key is set, else a per-mile estimate). Typed-in travel (auto:false, e.g. a
+// when a server key is set, else the regional estimate in lib/domain/tolls.ts). Typed-in travel (auto:false, e.g. a
 // looked-up flight) is kept as it is.
 import type { Coordinates, TransportMode, Travel, Vehicle } from '@/lib/types'
 import type { PlaceInput } from '@/lib/schemas'
@@ -13,9 +13,17 @@ import { drivingRoute } from '@/lib/osm'
 import { haversineMiles } from '@/lib/domain/geo'
 import { driveCosts, fuelPrice, type GasPrices } from '@/lib/domain/fuel'
 import { googleKeys, routeTolls, type GoogleKeys } from '@/lib/server/google'
+import { parseTollRates, regionalToll, type TollRates } from '@/lib/domain/tolls'
+import prisma from '@/lib/db'
 
 /** drives shorter than this skip the toll lookup (city hops rarely have tolls) */
-const TOLL_LOOKUP_MILES = 10
+export const TOLL_LOOKUP_MILES = 10
+
+/** Regional toll rates from Settings (defaults for anything not saved). */
+export async function savedTollRates(): Promise<TollRates> {
+  const s = await prisma.appSettings.findUnique({ where: { id: 'singleton' }, select: { tollRates: true } }).catch(() => null)
+  return parseTollRates(s?.tollRates)
+}
 
 /** "lat,lng>lat,lng" with 5 decimals — the 1.7.0 migration builds the same string. */
 export const hopKey = (a: Coordinates, b: Coordinates) =>
@@ -41,6 +49,8 @@ export interface TravelContext {
   stored: Map<string, { key: string | null; mode: TransportMode | null }>
   /** Google keys (looked up once per save when not given) */
   google?: GoogleKeys | null
+  /** regional toll rates (Settings; looked up once per save when not given) */
+  tollRates?: TollRates
 }
 
 export interface PlannedPlace extends PlaceInput {
@@ -64,11 +74,21 @@ async function route(mode: TransportMode, a: Coordinates, b: Coordinates): Promi
   return { distance: round(miles), duration: Math.round((miles / MPH[mode]) * 60 + extra), routeCoords: undefined }
 }
 
-/** Fuel and toll estimate for a drive — only when it has none yet (past trips keep their prices). */
-function withDriveCosts(t: Travel, ctx: TravelContext, knownToll?: number | null): Travel {
+/**
+ * Toll for a drive: Google's price when known (0 = no tolls), else the regional estimate along
+ * the drive's route line (tag or cash rate, depending on whether a toll pass is set).
+ */
+export function tollFor(t: Pick<Travel, 'distance' | 'routeCoords'>, a: Coordinates, b: Coordinates, knownToll: number | null | undefined, rates: TollRates, hasPass: boolean): { toll: number; source: 'google' | 'estimate' } {
+  if (knownToll != null) return { toll: knownToll, source: 'google' }
+  return { toll: regionalToll(t.distance ?? 0, a, b, t.routeCoords, rates, hasPass), source: 'estimate' }
+}
+
+/** Fuel and toll prices for a drive — only when it has none yet (past trips keep their prices). */
+function withDriveCosts(t: Travel, ctx: TravelContext, a: Coordinates, b: Coordinates, knownToll?: number | null): Travel {
   if (t.mode !== 'drive' || !t.distance || t.fuelCost != null) return t
-  const c = driveCosts(t.distance, ctx.vehicle, fuelPrice(ctx.vehicle?.fuelType, ctx.gas), knownToll)
-  return { ...t, fuelCost: c.fuelCost, fuelGallons: c.fuelGallons, tollCost: c.tollCost, tollSource: knownToll != null ? 'google' : 'estimate', cost: c.cost }
+  const { toll, source } = tollFor(t, a, b, knownToll, ctx.tollRates!, !!ctx.google?.tollPass)
+  const c = driveCosts(t.distance, ctx.vehicle, fuelPrice(ctx.vehicle?.fuelType, ctx.gas), toll)
+  return { ...t, fuelCost: c.fuelCost, fuelGallons: c.fuelGallons, tollCost: c.tollCost, tollSource: source, cost: c.cost }
 }
 
 /** Run fn over items, at most `limit` at a time, keeping order. */
@@ -88,6 +108,7 @@ async function pool<T, R>(items: T[], limit: number, fn: (x: T, i: number) => Pr
 /** Fill in travel for a day's places (in order). Network calls happen here, outside any transaction. */
 export async function planTravel(places: PlaceInput[], ctx: TravelContext): Promise<PlannedPlace[]> {
   const google = ctx.google !== undefined ? ctx.google : await googleKeys().catch(() => null)
+  const c: TravelContext = { ...ctx, google, tollRates: ctx.tollRates ?? (await savedTollRates()) }
   return pool(places, 4, async (p, i): Promise<PlannedPlace> => {
     if (i === 0) return { ...p, travel: undefined, travelKey: null }
     const prev = places[i - 1].location.coords
@@ -102,7 +123,7 @@ export async function planTravel(places: PlaceInput[], ctx: TravelContext): Prom
     const was = ctx.stored.get(p.id)
     if (was && was.key === key && was.mode === given.mode && given.distance != null) {
       // same hop as before: keep its numbers (and the prices it was costed at)
-      return { ...p, travel: withDriveCosts(given, ctx), travelKey: key }
+      return { ...p, travel: withDriveCosts(given, c, prev, p.location.coords), travelKey: key }
     }
     // new or changed hop: route it and price it fresh
     const t: Travel = {
@@ -117,6 +138,6 @@ export async function planTravel(places: PlaceInput[], ctx: TravelContext): Prom
     }
     const toll =
       t.mode === 'drive' && (t.distance ?? 0) >= TOLL_LOOKUP_MILES && google?.serverKey ? await routeTolls(prev, p.location.coords, google) : null
-    return { ...p, travel: withDriveCosts(t, ctx, toll), travelKey: key }
+    return { ...p, travel: withDriveCosts(t, c, prev, p.location.coords, toll), travelKey: key }
   })
 }

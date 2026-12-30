@@ -77,8 +77,10 @@ model AppSettings {
   googleMapsKey   String?
   /// default map style id (lib/mapStyles.ts)
   mapStyle        String?
-  /// toll pass for Google toll prices, e.g. US_IL_I_PASS; null = cash/plate rates
+  /// toll pass for Google toll prices (Google TollPass id, e.g. US_IL_IPASS); null = cash/plate rates
   tollPass        String?
+  /// regional toll rates for drives Google can't price: {east:{tag,cash},…} in $/mile; null = defaults
+  tollRates       Json?
   /// hotel suggestions: "budget" (default when null) or "rated"
   hotelPreference String?
   updatedAt       DateTime @updatedAt
@@ -172,7 +174,7 @@ model Place {
   fuelCost         Decimal?      @db.Decimal(12, 2)
   fuelGallons      Float?
   tollCost         Decimal?      @db.Decimal(12, 2)
-  /// "google" (Routes API) or "estimate" (per-mile guess)
+  /// "google" (Routes API) or "estimate" (regional rate × miles, lib/domain/tolls.ts)
   tollSource       String?
   travelCost       Decimal?      @db.Decimal(12, 2)
   carrier          String?

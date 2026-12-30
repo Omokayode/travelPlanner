@@ -9,7 +9,7 @@
 import 'server-only'
 import prisma from '@/lib/db'
 import type { Coordinates } from '@/lib/types'
-import { hotelFromGoogle, tollFromRoute, type GooglePlace, type Hotel } from '@/lib/domain/google'
+import { hotelFromGoogle, tollFromRoute, tollPassId, type GooglePlace, type Hotel } from '@/lib/domain/google'
 
 export interface GoogleKeys {
   serverKey: string | null
@@ -25,7 +25,7 @@ export async function googleKeys(): Promise<GoogleKeys> {
   return {
     serverKey: s?.googleServerKey || process.env.GOOGLE_SERVER_KEY || null,
     mapsKey: s?.googleMapsKey || process.env.GOOGLE_MAPS_KEY || null,
-    tollPass: s?.tollPass || null,
+    tollPass: tollPassId(s?.tollPass),
   }
 }
 
@@ -60,16 +60,23 @@ async function post<T>(url: string, key: string, fieldMask: string, body: unknow
 
 const latLng = (c: Coordinates) => ({ location: { latLng: { latitude: c.lat, longitude: c.lng } } })
 
+/** A toll lookup: price (0 = no tolls, null = tolls without a price) or why it failed. */
+export interface TollLookup {
+  price: number | null
+  /** the call failed ('quota' = Google's daily limit for the project) — no answer about tolls */
+  failed?: 'quota' | 'error'
+}
+
 /**
- * Toll price for driving a → b, from Google's Routes API. null = there are tolls but Google has
- * no price (or the call failed) — the caller falls back to the per-mile estimate.
+ * Toll price for driving a → b from Google's Routes API. With a toll pass Google returns the pass
+ * price; if Google rejects the request with the pass, it is asked again without it (cash /
+ * pay-by-plate price) rather than giving up.
  */
-export async function routeTolls(a: Coordinates, b: Coordinates, keys?: GoogleKeys): Promise<number | null> {
+export async function lookupTolls(a: Coordinates, b: Coordinates, keys?: GoogleKeys): Promise<TollLookup> {
   const k = keys ?? (await googleKeys())
-  if (!k.serverKey) return null
-  const id = `toll:${a.lat.toFixed(4)},${a.lng.toFixed(4)}>${b.lat.toFixed(4)},${b.lng.toFixed(4)}:${k.tollPass || ''}`
-  try {
-    return await remember(id, 12 * 3600_000, async () => {
+  if (!k.serverKey) return { price: null, failed: 'error' }
+  const ask = (pass: string | null) =>
+    remember(`toll:${a.lat.toFixed(4)},${a.lng.toFixed(4)}>${b.lat.toFixed(4)},${b.lng.toFixed(4)}:${pass || ''}`, 12 * 3600_000, async () => {
       const data = await post<{ routes?: { travelAdvisory?: { tollInfo?: { estimatedPrice?: { currencyCode?: string; units?: string; nanos?: number }[] } } }[] }>(
         'https://routes.googleapis.com/directions/v2:computeRoutes',
         k.serverKey!,
@@ -79,16 +86,36 @@ export async function routeTolls(a: Coordinates, b: Coordinates, keys?: GoogleKe
           destination: latLng(b),
           travelMode: 'DRIVE',
           extraComputations: ['TOLLS'],
-          ...(k.tollPass ? { routeModifiers: { tollPasses: [k.tollPass] } } : {}),
+          ...(pass ? { routeModifiers: { tollPasses: [pass] } } : {}),
         },
       )
       if (!data.routes?.length) return null
       return tollFromRoute(data.routes[0])
     })
-  } catch (err) {
-    console.error('Toll lookup failed, using the estimate', err instanceof Error ? err.message : err)
-    return null
+  const failure = (err: unknown): TollLookup => {
+    const msg = err instanceof Error ? err.message : String(err)
+    console.error('Toll lookup failed, using the estimate', msg)
+    return { price: null, failed: / 429\b/.test(msg) ? 'quota' : 'error' }
   }
+  try {
+    return { price: await ask(k.tollPass) }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    if (k.tollPass && err instanceof GoogleError && / 400\b/.test(msg)) {
+      console.error(`Google refused toll pass ${k.tollPass}, asking without it:`, msg)
+      try {
+        return { price: await ask(null) }
+      } catch (err2) {
+        return failure(err2)
+      }
+    }
+    return failure(err)
+  }
+}
+
+/** Toll price, or null when Google has no price or the call failed (the caller then estimates). */
+export async function routeTolls(a: Coordinates, b: Coordinates, keys?: GoogleKeys): Promise<number | null> {
+  return (await lookupTolls(a, b, keys)).price
 }
 
 async function searchNearby(key: string, at: Coordinates, radiusM: number, types: string[], max = 20, rank: 'POPULARITY' | 'DISTANCE' = 'POPULARITY'): Promise<GooglePlace[]> {
