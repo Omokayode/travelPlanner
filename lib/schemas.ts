@@ -153,6 +153,9 @@ export const tripUpdateSchema = z
     lodgings: z.array(lodgingSchema).max(500).optional(),
     /** open in view mode, without edit buttons */
     locked: z.boolean().optional(),
+    /** trip log: odometer at the start and end of the trip */
+    odometerStart: z.number().min(0).max(9_999_999).nullable().optional(),
+    odometerEnd: z.number().min(0).max(9_999_999).nullable().optional(),
   })
   .partial()
 
@@ -178,6 +181,11 @@ export const expenseSchema = z.object({
   notes: text(5000).nullish(),
   receipt,
   paymentMethod: text(60).nullish(),
+  /** trip log */
+  paidBy: text(80).trim().nullish(),
+  gallons: z.number().min(0).max(1000).nullish(),
+  pricePerGallon: z.number().min(0).max(100).nullish(),
+  odometer: z.number().min(0).max(9_999_999).nullish(),
 })
 
 export const packingItemSchema = z.object({

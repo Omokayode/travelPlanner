@@ -142,6 +142,9 @@ export interface Trip {
   shareToken?: string | null
   /** opens in view mode (no edit buttons); it can still be edited */
   locked?: boolean
+  /** trip log: odometer at the start and end */
+  odometerStart?: number | null
+  odometerEnd?: number | null
 }
 
 export interface TripStats {
@@ -325,6 +328,13 @@ export interface Expense {
   notes?: string
   receipt?: string | null
   paymentMethod?: string | null
+  /** who paid; empty = you */
+  paidBy?: string | null
+  /** fuel stops */
+  gallons?: number | null
+  pricePerGallon?: number | null
+  /** odometer at the pump */
+  odometer?: number | null
 }
 
 export interface WeatherDay {

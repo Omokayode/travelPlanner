@@ -52,6 +52,9 @@ model Trip {
   shareToken     String?  @unique
   /// locked = opens in view mode (no edit buttons); "Edit" still allows changes
   locked         Boolean  @default(false)
+  /// trip log: odometer when the trip started and ended (miles; lib/domain/tripLog.ts)
+  odometerStart  Decimal? @db.Decimal(10, 1)
+  odometerEnd    Decimal? @db.Decimal(10, 1)
 
   days         Day[]
   lodgings     Lodging[]
@@ -363,6 +366,12 @@ model Expense {
   /// Receipt as an inline data: URL (before Phase 2). Still served; replaced by a file when changed.
   receipt       String?
   paymentMethod String?
+  /// who paid (trip log: costs shared between people); null = you
+  paidBy        String?
+  /// fuel stops (category "fuel"): gallons, price per gallon and the odometer at the pump
+  gallons        Decimal? @db.Decimal(8, 3)
+  pricePerGallon Decimal? @db.Decimal(6, 3)
+  odometer       Decimal? @db.Decimal(10, 1)
 
   trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
   day  Day? @relation(fields: [dayId], references: [id], onDelete: SetNull)

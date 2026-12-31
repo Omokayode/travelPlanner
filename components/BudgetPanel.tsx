@@ -8,6 +8,7 @@ import { Expense, ExpenseCategory, EXPENSE_CATEGORY_ICONS, EXPENSE_CATEGORY_COLO
 import { proposedFromTrip, type ProposedItem } from '@/lib/domain/budget'
 import { todayLocal } from '@/lib/domain/dates'
 import clsx from 'clsx'
+import TripLog from '@/components/budget/TripLog'
 
 interface Props {
   tripId: string
@@ -23,7 +24,7 @@ const CATEGORY_LABELS: Record<ExpenseCategory, string> = {
   tolls: 'Tolls', misc: 'Miscellaneous',
 }
 
-type PanelMode = 'proposed' | 'actual'
+type PanelMode = 'proposed' | 'actual' | 'log'
 
 interface ExpenseForm {
   name: string; amount: string; category: ExpenseCategory
@@ -37,7 +38,8 @@ const emptyForm = (): ExpenseForm => ({
 })
 
 export default function BudgetPanel({ tripId, trip, filterDayId }: Props) {
-  const [mode, setMode] = useState<PanelMode>('proposed')
+  // the trip log first once the trip has started (most trips never get a budget); a day's budget has no log
+  const [mode, setMode] = useState<PanelMode>(() => (!filterDayId && trip && trip.startDate <= todayLocal() ? 'log' : 'proposed'))
   const [expenses, setExpenses] = useState<Expense[]>([])
   const [manualItems, setManualItems] = useState<ProposedItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -164,17 +166,19 @@ export default function BudgetPanel({ tripId, trip, filterDayId }: Props) {
     <div className="space-y-4">
       {/* Mode toggle */}
       <div className="flex gap-1 p-1 bg-ink/5 rounded-xl w-fit">
-        {(['proposed', 'actual'] as const).map(m => (
+        {((filterDayId ? ['proposed', 'actual'] : ['log', 'proposed', 'actual']) as PanelMode[]).map(m => (
           <button key={m} onClick={() => setMode(m)}
             className={clsx('px-4 py-2 rounded-lg text-sm font-medium transition-all',
               mode === m ? 'bg-emerald-500 text-white' : 'text-ink/50 hover:text-ink/80')}>
-            {m === 'proposed' ? '📋 Planned' : '🧾 Actual'}
+            {m === 'log' ? '⛽ Trip log' : m === 'proposed' ? '📋 Planned' : '🧾 Actual'}
           </button>
         ))}
       </div>
 
+      {mode === 'log' && <TripLog tripId={tripId} trip={trip} expenses={expenses} onExpenses={setExpenses} />}
+
       {/* Summary bar */}
-      <div className="tp-card p-4 grid grid-cols-3 gap-4 text-center">
+      {mode !== 'log' && <div className="tp-card p-4 grid grid-cols-3 gap-4 text-center">
         <div>
           <div className="text-xs text-ink/40 mb-1">Planned</div>
           <div className="text-xl font-semibold text-ink">${totalProposed.toFixed(2)}</div>
@@ -189,7 +193,7 @@ export default function BudgetPanel({ tripId, trip, filterDayId }: Props) {
             {diff > 0 ? '+' : ''}{diff.toFixed(2)}
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* PROPOSED tab */}
       {mode === 'proposed' && (

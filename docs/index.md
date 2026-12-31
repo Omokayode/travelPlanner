@@ -6,7 +6,7 @@ get from one to the next: drives and walks are routed on the map, flights and tr
 entered. Around that sit fuel and toll costs, lodging, a packing list, a budget with expenses,
 weather, and photos from your own Immich.
 
-**Current version: [1.13.1](releases/1.13.1.md)** · [All release notes](releases/index.md) ·
+**Current version: [1.14.0](releases/1.14.0.md)** · [All release notes](releases/index.md) ·
 [Source on GitHub](https://github.com/Omokayode/travelPlanner)
 
 ## What it does
@@ -20,7 +20,8 @@ weather, and photos from your own Immich.
 - **Where to stay** — budget-first hotel suggestions per city, "book direct" links that open the
   chain's own site with your dates, Booking.com, and Airbnb/Vrbo searches for the same nights.
 - **Budget** worked out from the trip (fuel, tolls, tickets, lodging) next to what you actually
-  spent, with receipt photos.
+  spent, with receipt photos; a **trip log** of fuel stops (miles, MPG, $/gallon), tolls, lodging
+  and who paid, for trips without a budget.
 - **On the road** — phone layout, quick add (expense, note, "I'm here"), weather, photos by date.
 - **Share** a read-only page with family (no costs, bookings or notes).
 - Light and dark themes, a world map of every trip, a day-by-day timeline.

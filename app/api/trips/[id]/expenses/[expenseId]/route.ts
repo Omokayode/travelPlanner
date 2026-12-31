@@ -29,6 +29,11 @@ export const PUT = handler(async (req: NextRequest, { params }: Ctx) => {
         date: dbDate(body.date),
         notes: body.notes ?? null,
         paymentMethod: body.paymentMethod ?? null,
+        // trip-log fields: only when sent (the Actual list's form doesn't send them)
+        paidBy: body.paidBy === undefined ? undefined : body.paidBy || null,
+        gallons: body.gallons,
+        pricePerGallon: body.pricePerGallon,
+        odometer: body.odometer,
         ...(keep ? {} : { receiptFile: newFile, receipt: null }),
       },
     })
