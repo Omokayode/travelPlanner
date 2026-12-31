@@ -17,7 +17,7 @@ import {
   type OwnablePhoto,
   type PhotoRule,
 } from '@/lib/domain/photoRules'
-import { currentHome, homeLine, homesFrom, type HomeAt, type HomeEntry } from '@/lib/domain/homes'
+import { currentHome, homeLine, homesFrom, NEW_HOME_LABEL, type HomeAt, type HomeEntry } from '@/lib/domain/homes'
 import { majorCity } from '@/lib/domain/majorPlaces'
 import type { Coordinates } from '@/lib/types'
 
@@ -85,7 +85,7 @@ export async function savedHomes(): Promise<HomeEntry[]> {
   const homes = homesFrom(s?.homes, s?.homeCity)
   const placed = await Promise.all(
     homes.map(async (h) => {
-      if (h.coords) return h
+      if (h.coords || h.label === NEW_HOME_LABEL) return h // an unfilled line stays without a position (unused)
       try {
         const [r] = await searchPlaces(h.label, 1)
         return { ...h, coords: r?.coords ?? null }
