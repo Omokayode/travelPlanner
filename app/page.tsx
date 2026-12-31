@@ -117,7 +117,7 @@ export default function HomePage() {
               <Sparkles className="w-3 h-3 text-white" />
             </div>
           </div>
-          <h1 className="text-3xl font-bold text-ink mb-3">Plan your next adventure</h1>
+          <h1 className="font-display text-4xl font-semibold text-ink mb-3 text-balance">Plan your next adventure</h1>
           <p className="text-ink-2 mb-8 max-w-md mx-auto">
             Map road trips, flights and trains — with routes, stops, weather, expenses and packing lists.
           </p>
@@ -130,7 +130,7 @@ export default function HomePage() {
         <div className="max-w-6xl mx-auto px-4 py-6 sm:py-8">
           <div className="flex items-center justify-between gap-4 mb-6">
             <div>
-              <h1 className="text-2xl font-bold text-ink">My trips</h1>
+              <h1 className="font-display text-3xl font-semibold text-ink leading-tight">My trips</h1>
               <p className="text-ink-3 text-sm mt-1">
                 {loading ? ' ' : `${trips.length} trip${trips.length !== 1 ? 's' : ''}`}
               </p>

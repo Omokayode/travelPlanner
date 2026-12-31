@@ -44,10 +44,10 @@ export default function TripTitle({ tripId, name, onRenamed, readOnly }: { tripI
     }
   }
 
-  if (readOnly) return <h1 className="font-display text-3xl sm:text-4xl font-semibold text-ink leading-tight">{name}</h1>
+  if (readOnly) return <h1 className="font-display text-[1.75rem] sm:text-4xl font-semibold text-ink leading-tight text-balance">{name}</h1>
   if (!editing)
     return (
-      <h1 className="group font-display text-3xl sm:text-4xl font-semibold text-ink leading-tight">
+      <h1 className="group font-display text-[1.75rem] sm:text-4xl font-semibold text-ink leading-tight text-balance">
         {name}
         <button
           type="button"

@@ -225,3 +225,9 @@ body {
   body:has(.tabbar) { padding-bottom: calc(4.25rem + env(safe-area-inset-bottom)); }
   body:has(.tabbar) .toasts { bottom: calc(4.75rem + env(safe-area-inset-bottom)); }
 }
+
+/* rows that scroll sideways on phones without a scrollbar (chips, filters) */
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+/* long titles wrap by words, balanced, never one word per line next to buttons */
+.text-balance { text-wrap: balance; overflow-wrap: anywhere; }

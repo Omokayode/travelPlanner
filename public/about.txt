@@ -1,6 +1,2 @@
-This favicon was generated using the following font:
-
-- Font Title: Ubuntu Condensed
-- Font Author: undefined
-- Font Source: https://fonts.gstatic.com/s/ubuntucondensed/v16/u-4k0rCzjgs5J7oXnJcM_0kACGMtf-fVqvHoJXw.ttf
-- Font License: undefined)
+App icon: public/icon.svg (the compass from the app, white on emerald) and icon-maskable.svg.
+The PNG and ICO files are rendered from them by scripts/make-icons.mjs (sharp).

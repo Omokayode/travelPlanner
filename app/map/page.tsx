@@ -196,7 +196,7 @@ export default function MapPage() {
       </button>
     </li>
   )
-  const chip = (on: boolean) => clsx('px-3 py-1 rounded-full text-xs border transition-colors', on ? 'bg-emerald-500 text-white border-emerald-500' : 'border-line text-ink-2 hover:text-ink')
+  const chip = (on: boolean) => clsx('shrink-0 whitespace-nowrap px-3 py-1 rounded-full text-xs border transition-colors', on ? 'bg-emerald-500 text-white border-emerald-500' : 'border-line text-ink-2 hover:text-ink')
   const plural = (n: number, one: string, many: string) => (n ? `${n} ${n === 1 ? one : many}` : '')
 
   return (
@@ -266,7 +266,7 @@ export default function MapPage() {
           {years.length > 1 && (
             <div>
               <div className="tp-label">Years</div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1 sm:flex-wrap">
                 {[null, ...years].map((y) => (
                   <button key={y ?? 'all'} type="button" aria-pressed={year === y} onClick={() => { setYear(y); setOpen(null) }} className={chip(year === y)}>
                     {y ?? 'All'}
@@ -279,7 +279,7 @@ export default function MapPage() {
           {/* map layers */}
           <div>
             <div className="tp-label">Show on the map</div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1 sm:flex-wrap">
               {(
                 [
                   ['places', 'Cities'],
@@ -408,7 +408,7 @@ export default function MapPage() {
           </div>
         </aside>
 
-        <div className="order-1 lg:order-2 shrink-0 lg:shrink lg:flex-1 h-[60vh] lg:h-[calc(100vh-3.5rem)] relative">
+        <div className="order-1 lg:order-2 shrink-0 lg:shrink lg:flex-1 h-[45vh] lg:h-[calc(100vh-3.5rem)] relative">
           {data && data.trips.length === 0 && data.places.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center p-6">
               <Globe2 className="w-10 h-10 text-ink-4 mb-3" />

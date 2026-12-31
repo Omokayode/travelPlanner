@@ -63,16 +63,16 @@ function PhotoStrip({ from, to, onOpen }: { from: string; to: string; onOpen: (p
   // four photos spread over the day (or stretch), not just its first four
   const all = photos ?? []
   const shown = all.length <= 4 ? all : [0, 1, 2, 3].map((k) => all[Math.floor((k * all.length) / 4)])
+  // nothing shown until photos arrive (no grey boxes on rows without photos); a 1px anchor to observe
   return (
-    <div ref={ref} className={clsx('flex gap-1.5', photos && !photos.length && 'hidden')}>
-      {photos === null && [0, 1, 2].map((i) => <span key={i} className="skeleton w-14 h-14 rounded-lg" />)}
-      {shown.map((p) => (
-        <button key={p.id} type="button" onClick={() => onOpen(photos!, photos!.indexOf(p))} className="w-14 h-14 rounded-lg overflow-hidden border border-line shrink-0" aria-label={`Open ${p.originalFileName}`}>
+    <div ref={ref} className={clsx(shown.length ? 'grid grid-cols-4 gap-1.5 max-w-xs' : 'h-px')}>
+      {shown.map((p, i) => (
+        <button key={p.id} type="button" onClick={() => onOpen(photos!, photos!.indexOf(p))} className="relative aspect-square rounded-lg overflow-hidden border border-line" aria-label={`Open ${p.originalFileName}`}>
           {/* eslint-disable-next-line @next/next/no-img-element -- served by our Immich proxy */}
           <img src={p.smallUrl} alt="" loading="lazy" className="w-full h-full object-cover" />
+          {i === 3 && all.length > 4 && <span className="absolute inset-0 bg-black/45 text-white text-xs font-semibold flex items-center justify-center">+{all.length - 4}</span>}
         </button>
       ))}
-      {photos && photos.length > 4 && <span className="self-end text-[11px] text-ink-4">+{photos.length - 4}</span>}
     </div>
   )
 }
@@ -83,70 +83,108 @@ export default function TripSummary({ days, photos, colorOf, focus, onFocus, onO
   const focusKey = focus?.join(',')
 
   return (
-    <div className="space-y-2">
-      {rows.map((r) => {
-        const nums = rowDays(r)
-        const first = r.kind === 'day' ? r.day : r.days[0]
-        const last = r.kind === 'day' ? r.day : r.days[r.days.length - 1]
-        const label = rowLabel(r)
-        const active = focusKey === nums.join(',')
-        const note = r.kind === 'day' ? (r.day.title?.trim() || r.day.notes?.trim().split('\n')[0]) : undefined
-        return (
-          <section
-            key={first.id}
-            id={`row-${first.dayNumber}`}
-            data-row={nums.join(',')}
-            onMouseEnter={() => onFocus(nums, label)}
-            className={clsx('tp-card p-3 space-y-2 border-l-4 transition-colors scroll-mt-20', active && 'ring-1 ring-emerald-500/40')}
-            style={{ borderLeftColor: colorOf(first.dayNumber) }}
-          >
-            <button type="button" onClick={() => onFocus(active ? null : nums, label)} className="w-full text-left">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-sm font-semibold text-ink">
-                  {r.kind === 'day' ? short(r.day.date) : range(first.date, last.date)}
-                  {r.kind === 'stay' && <span className="ml-1.5 text-xs font-normal text-ink-3">{r.days.length} {r.days.length === 1 ? 'day' : 'days'}</span>}
-                </span>
-                {note && <span className="text-xs text-ink-3 truncate max-w-[50%]">{note}</span>}
+    <div className="max-w-2xl">
+      <ol className="relative">
+        {/* the line down the dates */}
+        <span aria-hidden className="absolute left-[3.45rem] top-2 bottom-2 w-px bg-line" />
+        {rows.map((r) => {
+          const nums = rowDays(r)
+          const first = r.kind === 'day' ? r.day : r.days[0]
+          const last = r.kind === 'day' ? r.day : r.days[r.days.length - 1]
+          const label = rowLabel(r)
+          const active = focusKey === nums.join(',')
+          const note = r.kind === 'day' ? r.day.title?.trim() || r.day.notes?.trim().split('\n')[0] : undefined
+          const d1 = parseISO(first.date)
+          const d2 = parseISO(last.date)
+          return (
+            <li
+              key={first.id}
+              id={`row-${first.dayNumber}`}
+              data-row={nums.join(',')}
+              onMouseEnter={() => onFocus(nums, label)}
+              className="relative grid grid-cols-[3.75rem_1fr] gap-x-3 scroll-mt-20"
+            >
+              {/* date column */}
+              <div className="text-right pt-2.5 pr-[1.1rem]">
+                {r.kind === 'day' || r.days.length === 1 ? (
+                  <>
+                    <div className="text-[10px] uppercase tracking-wider text-ink-4">{format(d1, 'EEE')}</div>
+                    <div className="font-display text-xl leading-none text-ink">{format(d1, 'd')}</div>
+                    <div className="text-[10px] uppercase tracking-wider text-ink-4">{format(d1, 'MMM')}</div>
+                  </>
+                ) : (
+                  <>
+                    <div className="font-display text-base leading-tight text-ink-2">{format(d1, 'd')}–{format(d2, 'd')}</div>
+                    <div className="text-[10px] uppercase tracking-wider text-ink-4">{format(d2, 'MMM')}</div>
+                  </>
+                )}
               </div>
+              {/* the dot on the line */}
+              <span aria-hidden className="absolute left-[3.2rem] top-4 w-2.5 h-2.5 rounded-full ring-2 ring-page" style={{ background: r.kind === 'day' ? colorOf(first.dayNumber) : 'rgb(var(--ink-4, 148 163 184))' }} />
+
               {r.kind === 'day' ? (
-                r.route.length > 0 && (
-                  <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm text-ink-2">
-                    {r.route.map((s, i) => {
-                      const Icon = s.mode ? MODE_ICON[s.mode] : null
-                      return (
-                        <span key={`${s.name}-${i}`} className="inline-flex items-center gap-1.5">
-                          {i > 0 && <span className="text-ink-4">→</span>}
-                          {Icon && <Icon className="w-3.5 h-3.5 text-ink-3" aria-label={MODE_LABEL[s.mode!]} />}
-                          {s.name}
-                        </span>
-                      )
-                    })}
+                <div className={clsx('tp-card p-3 mb-2.5 space-y-2 transition-shadow', active && 'ring-1 ring-emerald-500/50')}>
+                  <div className="flex items-start gap-2">
+                    <button type="button" onClick={() => onFocus(active ? null : nums, label)} className="flex-1 min-w-0 text-left">
+                      {r.route.length > 0 ? (
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[15px] font-medium text-ink">
+                          {r.route.map((st, i) => {
+                            const Icon = st.mode ? MODE_ICON[st.mode] : null
+                            return (
+                              <span key={`${st.name}-${i}`} className="inline-flex items-center gap-1.5">
+                                {i > 0 && <span className="text-ink-4 font-normal">→</span>}
+                                {Icon && <Icon className="w-3.5 h-3.5 text-accent" aria-label={MODE_LABEL[st.mode!]} />}
+                                {st.name}
+                              </span>
+                            )
+                          })}
+                        </div>
+                      ) : (
+                        <div className="text-sm text-ink-3">{r.day.title?.trim() || 'Day'}</div>
+                      )}
+                      {note && r.route.length > 0 && <div className="mt-0.5 text-xs italic text-ink-3 truncate">{note}</div>}
+                    </button>
+                    <div className="flex items-center shrink-0 -mr-1 -mt-1">
+                      {onShowOnMap && (
+                        <button type="button" className="p-1.5 rounded-lg text-ink-4 hover:text-ink hover:bg-ink/5" aria-label="On map" onClick={() => onShowOnMap(nums, label)}>
+                          <MapPin className="w-4 h-4" />
+                        </button>
+                      )}
+                      <button type="button" className="p-1.5 rounded-lg text-ink-4 hover:text-ink hover:bg-ink/5" aria-label="Open day" title="Open day" onClick={() => onOpenDay(first.dayNumber)}>
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
-                )
+                  {r.sights.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {r.sights.map((x) => <span key={x} className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-[11px] text-accent">{x}</span>)}
+                    </div>
+                  )}
+                  {photos && <PhotoStrip from={first.date} to={last.date} onOpen={(p, i) => setBox({ photos: p, index: i })} />}
+                </div>
               ) : (
-                <div className="mt-1 text-sm text-ink-2 inline-flex items-center gap-1.5">
-                  {r.base ? <MapPin className="w-3.5 h-3.5 text-ink-3" /> : <Moon className="w-3.5 h-3.5 text-ink-3" />}
-                  {r.base ?? 'No plans'}
+                <div className="mb-2.5 py-2">
+                  <div className="flex items-center gap-2">
+                    <button type="button" onClick={() => onFocus(active ? null : nums, label)} className={clsx('flex-1 min-w-0 text-left text-sm truncate', active ? 'text-ink' : 'text-ink-3')}>
+                      {r.base ? <MapPin className="inline w-3.5 h-3.5 -mt-0.5 mr-1" /> : <Moon className="inline w-3.5 h-3.5 -mt-0.5 mr-1" />}
+                      {r.base ?? 'No plans'} · {r.days.length} {r.days.length === 1 ? 'day' : 'days'}
+                    </button>
+                    {onShowOnMap && r.base && (
+                      <button type="button" className="p-1 rounded text-ink-4 hover:text-ink" aria-label="On map" onClick={() => onShowOnMap(nums, label)}>
+                        <MapPin className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button type="button" className="p-1 rounded text-ink-4 hover:text-ink" aria-label={r.days.length > 1 ? 'Open days' : 'Open day'} onClick={() => onOpenDay(first.dayNumber)}>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  {photos && <div className="mt-1.5"><PhotoStrip from={first.date} to={last.date} onOpen={(p, i) => setBox({ photos: p, index: i })} /></div>}
                 </div>
               )}
-            </button>
-            {r.kind === 'day' && r.sights.length > 0 && (
-              <div className="flex flex-wrap gap-1">
-                {r.sights.map((s) => <span key={s} className="px-2 py-0.5 rounded-full bg-ink/5 text-[11px] text-ink-2">{s}</span>)}
-              </div>
-            )}
-            {photos && <PhotoStrip from={first.date} to={last.date} onOpen={(p, i) => setBox({ photos: p, index: i })} />}
-            <div className="flex items-center gap-3 text-[11px] text-ink-4">
-              {onShowOnMap && (
-                <button type="button" className="hover:text-ink" onClick={() => onShowOnMap(nums, label)}>On map</button>
-              )}
-              <button type="button" className="hover:text-ink inline-flex items-center" onClick={() => onOpenDay(first.dayNumber)}>
-                Open {r.kind === 'stay' && r.days.length > 1 ? 'days' : 'day'} <ChevronRight className="w-3 h-3" />
-              </button>
-            </div>
-          </section>
-        )
-      })}
+            </li>
+          )
+        })}
+      </ol>
       <Lightbox
         items={(box?.photos ?? []).map((p) => ({ src: p.thumbUrl, alt: p.originalFileName, href: p.fullUrl }))}
         index={box?.index ?? null}

@@ -2,7 +2,8 @@
 
 import { Suspense, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { Compass, Loader2, Lock } from 'lucide-react'
+import { Loader2, Lock } from 'lucide-react'
+import Logo from '@/components/ui/Logo'
 
 function LoginForm() {
   const params = useSearchParams()
@@ -36,14 +37,7 @@ function LoginForm() {
 
   return (
     <form onSubmit={submit} className="tp-card w-full max-w-sm p-6 space-y-4">
-      <div className="flex items-center gap-2.5">
-        <div className="w-8 h-8 rounded-lg bg-emerald-500 flex items-center justify-center">
-          <Compass className="w-4 h-4 text-ink" />
-        </div>
-        <span className="font-display text-xl font-semibold text-ink">
-          Trip by <span className="text-accent">JKBLabs</span>
-        </span>
-      </div>
+      <Logo size="lg" byline />
       <label className="block">
         <span className="text-ink/50 text-xs mb-1 block">Password</span>
         <input

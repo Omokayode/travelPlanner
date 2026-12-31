@@ -157,11 +157,17 @@ const DaySection = forwardRef<HTMLElement, Props>(function DaySection(
           <ChevronDown className={clsx('w-5 h-5 transition-transform', !open && '-rotate-90')} />
         </button>
         <div className="flex-1 min-w-0">
-          <h2 id={`day-h-${day.dayNumber}`} className="text-xl sm:text-2xl font-bold text-ink flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: color }} aria-hidden />
-            <span>
-              {format(parseISO(day.date), 'EEE, MMM d')}
-              {where && <span className="text-ink-2 font-semibold"> · {where}</span>}
+          <h2 id={`day-h-${day.dayNumber}`} className="text-xl sm:text-2xl font-bold text-ink flex items-start sm:items-center gap-2 min-w-0">
+            <span className="w-2.5 h-2.5 rounded-full shrink-0 mt-2.5 sm:mt-0" style={{ background: color }} aria-hidden />
+            {/* phones: the date on one line, the cities under it (cut short); wider: one line */}
+            <span className="min-w-0">
+              <span className="whitespace-nowrap">{format(parseISO(day.date), 'EEE, MMM d')}</span>
+              {where && (
+                <span className="block sm:inline text-base sm:text-2xl text-ink-2 font-semibold truncate">
+                  <span className="hidden sm:inline"> · </span>
+                  {where}
+                </span>
+              )}
             </span>
           </h2>
           {editingTitle && !readOnly ? (

@@ -1,4 +1,4 @@
-# 🧭 Trip by JKBLabs — Travel Planner
+# 🧭 Travel Planner
 
 A self-hosted trip planner for road trips, flights and trains. A trip is made of days; each day is
 an ordered list of places (cities, sights, restaurants, hotels…), and the app works out how you get
