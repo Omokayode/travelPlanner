@@ -41,6 +41,7 @@ nav:
   - Home: index.md
   - Release notes:
       - releases/index.md
+      - "1.13.0": releases/1.13.0.md
       - "1.12.0": releases/1.12.0.md
       - "1.11.3": releases/1.11.3.md
       - "1.11.2": releases/1.11.2.md

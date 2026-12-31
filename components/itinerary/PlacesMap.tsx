@@ -1,6 +1,7 @@
-// components/itinerary/PlacesMap.tsx — a trip's places on a map: numbered pins per day (in the
-// day's colour), the route between them, the day in focus fitted to the view and the others
-// faded. Load through ./PlacesMapLazy (Leaflet needs the browser).
+// components/itinerary/PlacesMap.tsx — a trip's places on a map, in the same look as Where I've been:
+// cities and airports are dots with name chips, sights/food/stops small badges with their icon; routes
+// in the day's colour (flights as arcs). The day in focus is fitted to the view, the others faded and
+// unlabelled. Load through ./PlacesMapLazy (Leaflet needs the browser).
 'use client'
 
 import { useEffect, useMemo } from 'react'
@@ -9,10 +10,14 @@ import MapTiles from '@/components/map/MapTiles'
 import FlightLeg from '@/components/map/FlightLeg'
 import { airportLabel } from '@/lib/domain/geo'
 import L from 'leaflet'
-import type { Lodging, Place } from '@/lib/types'
+import { format, parseISO } from 'date-fns'
+import { cityIcon, badgeIcon } from '@/components/map/cityIcon'
+import { PLACE_ICONS, type Lodging, type Place } from '@/lib/types'
 
 export interface MapDay {
   dayNumber: number
+  /** YYYY-MM-DD */
+  date?: string
   color: string
   places: Place[]
 }
@@ -28,18 +33,12 @@ export interface PlacesMapProps {
   className?: string
 }
 
-function pin(n: number, color: string, active: boolean, faded: boolean) {
-  const size = active ? 34 : 26
-  return L.divIcon({
-    className: '',
-    iconSize: [size, size],
-    iconAnchor: [size / 2, size / 2],
-    html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:${color};color:#fff;
-      display:flex;align-items:center;justify-content:center;font:600 ${active ? 14 : 12}px/1 system-ui,sans-serif;
-      border:2px solid #fff;box-shadow:0 1px 5px rgb(0 0 0/.45);opacity:${faded ? 0.45 : 1};
-      ${active ? `outline:4px solid ${color}55;` : ''}">${n}</div>`,
-  })
-}
+const CITY_LIKE = new Set(['city', 'airport', 'station'])
+
+/** Short map name: "San Jose" for a city, "Orlando (MCO)" for an airport. */
+const mapName = (p: Place) => (p.category === 'city' ? p.location.city?.trim() || p.name.split(',')[0].trim() : p.name)
+
+const fmtDate = (d?: string) => (d ? format(parseISO(d), 'EEE, MMM d') : '')
 
 const LODGING_ICON = L.divIcon({
   className: '',
@@ -81,6 +80,19 @@ export default function PlacesMap({ days, lodgings = [], focusDay = null, active
     return p ? ([p.location.coords.lat, p.location.coords.lng] as [number, number]) : ([39.5, -98.35] as [number, number])
   }, [days])
 
+  // one marker per place on the map: the same city on several days (start and end at home, a base you
+  // return to) shows once — on the day in focus when it's one of them
+  const markers = useMemo(() => {
+    const seen = new Map<string, { p: Place; d: MapDay; key: string }>()
+    for (const d of days)
+      d.places.forEach((p) => {
+        const k = `${p.name.toLowerCase()}|${p.location.coords.lat.toFixed(3)}|${p.location.coords.lng.toFixed(3)}`
+        const have = seen.get(k)
+        if (!have || (focusDay != null && d.dayNumber === focusDay && have.d.dayNumber !== focusDay)) seen.set(k, { p, d, key: `${k}|${p.id}` })
+      })
+    return Array.from(seen.values())
+  }, [days, focusDay])
+
   return (
     <MapContainer center={start} zoom={days.some((d) => d.places.length) ? 6 : 4} zoomControl={false} className={className}
       style={{ height: '100%', width: '100%' }}>
@@ -105,7 +117,7 @@ export default function PlacesMap({ days, lodgings = [], focusDay = null, active
                 from={airportLabel(prev.name, prev.location.city)}
                 to={airportLabel(p.name, p.location.city)}
                 faded={faded}
-                labels={!faded}
+                labels={false}
                 weight={faded ? 2 : 3}
               />
             )
@@ -139,24 +151,34 @@ export default function PlacesMap({ days, lodgings = [], focusDay = null, active
         </Marker>
       ))}
 
-      {days.flatMap((d) => {
+      {markers.map(({ p, d, key }) => {
         const faded = focusDay != null && d.dayNumber !== focusDay
-        return d.places.map((p, i) => (
+        const active = p.id === activePlaceId
+        const icon = CITY_LIKE.has(p.category)
+          ? cityIcon({ name: mapName(p), color: d.color, active, faded, labelled: !faded || active })
+          : badgeIcon(PLACE_ICONS[p.category] || '📍', { color: d.color, active, faded })
+        return (
           <Marker
-            key={p.id}
+            key={key}
             position={[p.location.coords.lat, p.location.coords.lng]}
-            icon={pin(i + 1, d.color, p.id === activePlaceId, faded)}
-            zIndexOffset={p.id === activePlaceId ? 1000 : faded ? -500 : 0}
+            icon={icon}
+            zIndexOffset={active ? 1000 : faded ? -500 : CITY_LIKE.has(p.category) ? 100 : 0}
             eventHandlers={{ click: () => onPlaceClick?.(p.id, d.dayNumber) }}
-            title={`${p.name} (day ${d.dayNumber})`}
+            title={p.name}
           >
-            <Tooltip direction="top" offset={[0, -12]}>
-              <strong>{p.name}</strong>
-              <br />
-              Day {d.dayNumber} · #{i + 1}
-            </Tooltip>
+            {!CITY_LIKE.has(p.category) && (
+              <Tooltip direction="top" offset={[0, -12]}>
+                <strong>{p.name}</strong>
+                {d.date && (
+                  <>
+                    <br />
+                    {fmtDate(d.date)}
+                  </>
+                )}
+              </Tooltip>
+            )}
           </Marker>
-        ))
+        )
       })}
     </MapContainer>
   )

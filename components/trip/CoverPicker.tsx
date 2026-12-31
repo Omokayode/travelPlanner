@@ -13,9 +13,9 @@ interface Choices {
   all: { assetId: string; date: string }[]
 }
 
-const thumb = (id: string) => `/api/immich/assets/${id}/thumbnail`
+const thumb = (id: string) => `/api/immich/assets/${id}/small`
 
-export default function CoverPicker({ tripId, cover, immich, onChanged }: { tripId: string; cover?: string | null; immich: boolean; onChanged: () => void }) {
+export default function CoverPicker({ tripId, cover, immich, onChanged, readOnly }: { tripId: string; cover?: string | null; immich: boolean; onChanged: () => void; readOnly?: boolean }) {
   const [open, setOpen] = useState(false)
   const [choices, setChoices] = useState<Choices | null>(null)
   const [showAll, setShowAll] = useState(false)
@@ -49,14 +49,14 @@ export default function CoverPicker({ tripId, cover, immich, onChanged }: { trip
   }
 
   const has = !!cover && !broken
-  if (!immich && !has) return null
+  if ((!immich || readOnly) && !has) return null
   return (
     <>
       {has ? (
         <div className="relative mb-4 rounded-2xl overflow-hidden h-36 sm:h-44 bg-ink/5">
           {/* eslint-disable-next-line @next/next/no-img-element -- served by our own Immich proxy */}
           <img src={cover!} alt="" className="w-full h-full object-cover" onError={() => setBroken(true)} />
-          {immich && (
+          {immich && !readOnly && (
             <button type="button" onClick={openPicker}
               className="absolute right-2 bottom-2 inline-flex items-center gap-1.5 rounded-lg bg-black/60 px-2.5 py-1.5 text-xs font-medium text-white backdrop-blur hover:bg-black/75">
               <ImagePlus className="w-3.5 h-3.5" /> Change cover

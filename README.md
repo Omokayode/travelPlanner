@@ -214,7 +214,10 @@ way and no longer used for the live server.
 ## Known limitations
 
 - Without a Google key, tolls are a regional estimate (rates in Settings, marked "est.").
-- Photos name places by the US cities in `lib/data/usCities.json` (GeoNames, CC BY 4.0) and US airports in
-  `lib/data/usAirports.json` (OurAirports, public domain).
+- Photos name places by the cities in `lib/data/cities.json` (GeoNames, CC BY 4.0; US 25,000+ people,
+  elsewhere 15,000+) and airports in `lib/data/airports.json` (OurAirports, public domain); National Parks
+  and other National Park Service sites come from `lib/data/nps.json` (NPS boundaries, public domain).
+  All three are built by scripts in the author's test tools, not at run time.
+- Card-sized photo copies are kept in `IMAGE_CACHE_DIR` (default `/app/data/cache/img`).
 - The public OSRM and Overpass servers are rate-limited; if suggestions come back empty, try again.
 - One shared password, no per-person accounts.

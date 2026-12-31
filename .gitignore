@@ -54,3 +54,6 @@ playwright-report/
 
 # MkDocs build output
 /site/
+
+# card-sized photo copies (dev)
+.cache/

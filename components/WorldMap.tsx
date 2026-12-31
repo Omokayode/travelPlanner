@@ -8,6 +8,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { MapContainer, Polyline, Popup, ZoomControl, useMap, useMapEvents } from 'react-leaflet'
 import MapTiles from '@/components/map/MapTiles'
 import FlightLeg from '@/components/map/FlightLeg'
+import { badgeIcon, cityIcon, esc } from '@/components/map/cityIcon'
+import { format, parseISO } from 'date-fns'
 import L from 'leaflet'
 import 'leaflet.markercluster'
 import 'leaflet.markercluster/dist/MarkerCluster.css'
@@ -19,7 +21,7 @@ export interface MapTrip {
   color: string
   startDate: string
   endDate: string
-  legs: { id: string; dayId: string; dayNumber: number; mode: TransportMode; label: string; coords: [number, number][]; from?: string; to?: string }[]
+  legs: { id: string; dayId: string; dayNumber: number; date: string; mode: TransportMode; label: string; coords: [number, number][]; from?: string; to?: string }[]
   stops: { id: string; dayId: string; name: string; type: string; lat: number; lng: number }[]
   lodgings: { id: string; name: string; city: string | null; lat: number; lng: number; checkIn: string }[]
 }
@@ -35,34 +37,37 @@ export interface MapPlace {
   days: number
   trips: { id: string; name: string }[]
 }
+export interface MapSight {
+  name: string
+  category: string
+  lat: number
+  lng: number
+  trips: { id: string; name: string }[]
+}
+export interface MapPark {
+  code: string
+  name: string
+  kind: 'park' | 'monument'
+  lat: number
+  lng: number
+  trips: { id: string; name: string }[]
+}
 export interface Layers {
   places: boolean
   stops: boolean
   lodgings: boolean
+  parks: boolean
+  sights: boolean
 }
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+const fmtDate = (d: string) => format(parseISO(d), 'EEE, MMM d, yyyy')
+
 
 const PIN = 'display:flex;align-items:center;justify-content:center;border-radius:9999px;font-size:13px;'
 
 /** Below this zoom only the TOP_LABELS most visited cities show their name. */
 const LABEL_ZOOM = 5
 const TOP_LABELS = 8
-
-function cityIcon(p: MapPlace, labelled: boolean) {
-  const size = Math.min(16, 9 + p.visits)
-  const chip = labelled
-    ? `<div style="position:absolute;left:${size / 2 + 4}px;top:50%;transform:translateY(-50%);white-space:nowrap;padding:2px 6px;border-radius:5px;
-        background:rgb(17 24 39/.88);color:#fff;font:600 11px/1.2 system-ui,sans-serif;box-shadow:0 1px 3px rgb(0 0 0/.35)">${esc(p.name)}
-        <span style="color:#6ee7b7;font-weight:700">· ${p.visits}</span></div>`
-    : ''
-  return L.divIcon({
-    className: '',
-    iconSize: [size, size],
-    iconAnchor: [size / 2, size / 2],
-    html: `<div style="position:relative;width:${size}px;height:${size}px;border-radius:9999px;background:#10b981;border:2px solid #fff;box-shadow:0 1px 4px rgb(0 0 0/.45)">${chip}</div>`,
-  })
-}
 
 /** Every city you've been to, with its name and visits; popups list days and trips. */
 function CityLayer({ places, show }: { places: MapPlace[]; show: boolean }) {
@@ -72,7 +77,7 @@ function CityLayer({ places, show }: { places: MapPlace[]; show: boolean }) {
     const top = new Set([...places].sort((a, b) => b.visits - a.visits || b.days - a.days).slice(0, TOP_LABELS))
     const group = L.layerGroup()
     const markers = places.map((p) => {
-      const m = L.marker([p.lat, p.lng], { icon: cityIcon(p, top.has(p) || map.getZoom() >= LABEL_ZOOM), title: p.name, riseOnHover: true })
+      const m = L.marker([p.lat, p.lng], { icon: cityIcon({ name: p.name, count: p.visits, size: Math.min(16, 9 + p.visits), labelled: top.has(p) || map.getZoom() >= LABEL_ZOOM }), title: p.name, riseOnHover: true })
       m.bindPopup(
         `<div style="min-width:160px"><strong>${esc(p.name)}</strong>${p.state ? `, ${esc(p.state)}` : ''}<br>` +
           `<span style="opacity:.7">${p.visits} visit${p.visits === 1 ? '' : 's'} · ${p.days} day${p.days === 1 ? '' : 's'}</span><br>` +
@@ -87,7 +92,7 @@ function CityLayer({ places, show }: { places: MapPlace[]; show: boolean }) {
       const all = map.getZoom() >= LABEL_ZOOM
       if (all === labelledAll) return
       labelledAll = all
-      for (const { m, p } of markers) m.setIcon(cityIcon(p, all || top.has(p)))
+      for (const { m, p } of markers) m.setIcon(cityIcon({ name: p.name, count: p.visits, size: Math.min(16, 9 + p.visits), labelled: all || top.has(p) }))
     }
     map.on('zoomend', onZoom)
     map.addLayer(group)
@@ -168,7 +173,7 @@ function Flights({ trips }: { trips: MapTrip[] }) {
               <strong>{t.name}</strong>
               <br />
               <a href={`/trips/${t.id}/day/${l.dayId}`} style={{ color: '#10b981' }}>
-                Day {l.dayNumber}: {l.label}
+                {fmtDate(l.date)}: {l.label}
               </a>
             </FlightLeg>
           )),
@@ -185,7 +190,60 @@ function FitAll({ bounds }: { bounds: L.LatLngBounds | null }) {
   return null
 }
 
-export default function WorldMap({ trips, places, layers }: { trips: MapTrip[]; places: MapPlace[]; layers: Layers }) {
+/** Fly to a chosen area (a state picked in the side panel). */
+function FlyTo({ focus }: { focus: [number, number][] | null }) {
+  const map = useMap()
+  useEffect(() => {
+    if (!focus?.length) return
+    if (focus.length === 1) map.flyTo(focus[0], 9, { duration: 0.6 })
+    else map.flyToBounds(L.latLngBounds(focus), { padding: [40, 40], maxZoom: 9, duration: 0.6 })
+  }, [map, focus])
+  return null
+}
+
+const tripLinks = (trips: { id: string; name: string }[]) =>
+  trips.map((t) => `<a href="/trips/${encodeURIComponent(t.id)}" style="color:#10b981">${esc(t.name)}</a>`).join('<br>')
+
+/** National Park Service sites (🌲 National Parks, 🏛️ monuments & sites) and sights you've been to. */
+function BadgeLayer({ parks, sights, layers }: { parks: MapPark[]; sights: MapSight[]; layers: Layers }) {
+  const map = useMap()
+  useEffect(() => {
+    const group = L.layerGroup()
+    if (layers.parks)
+      for (const p of parks) {
+        const m = L.marker([p.lat, p.lng], { icon: badgeIcon(p.kind === 'park' ? '🌲' : '🏛️', { color: p.kind === 'park' ? '#15803d' : '#a16207' }), title: p.name, zIndexOffset: 200 })
+        m.bindPopup(`<strong>${esc(p.name)}</strong><br><span style="opacity:.7">${p.kind === 'park' ? 'National Park' : 'National Park Service site'}</span><br>${tripLinks(p.trips)}`)
+        group.addLayer(m)
+      }
+    if (layers.sights)
+      for (const s of sights) {
+        const m = L.marker([s.lat, s.lng], { icon: badgeIcon(PLACE_ICONS[s.category as PlaceCategory] || '📍', { color: '#10b981' }), title: s.name })
+        m.bindPopup(`<strong>${esc(s.name)}</strong><br>${tripLinks(s.trips)}`)
+        group.addLayer(m)
+      }
+    map.addLayer(group)
+    return () => {
+      map.removeLayer(group)
+    }
+  }, [map, parks, sights, layers])
+  return null
+}
+
+export default function WorldMap({
+  trips,
+  places,
+  layers,
+  parks = [],
+  sights = [],
+  focus = null,
+}: {
+  trips: MapTrip[]
+  places: MapPlace[]
+  layers: Layers
+  parks?: MapPark[]
+  sights?: MapSight[]
+  focus?: [number, number][] | null
+}) {
   const bounds = useMemo(() => {
     const pts: [number, number][] = trips.flatMap((t) => t.legs.flatMap((l) => [l.coords[0], l.coords[l.coords.length - 1]]))
     return pts.length ? L.latLngBounds(pts) : null
@@ -207,7 +265,7 @@ export default function WorldMap({ trips, places, layers }: { trips: MapTrip[]; 
               <strong>{t.name}</strong>
               <br />
               <a href={`/trips/${t.id}/day/${l.dayId}`} style={{ color: '#10b981' }}>
-                Day {l.dayNumber}: {l.label}
+                {fmtDate(l.date)}: {l.label}
               </a>
             </Popup>
           </Polyline>
@@ -215,6 +273,8 @@ export default function WorldMap({ trips, places, layers }: { trips: MapTrip[]; 
       )}
       <Flights trips={trips} />
       <CityLayer places={places} show={layers.places} />
+      <BadgeLayer parks={parks} sights={sights} layers={layers} />
+      <FlyTo focus={focus} />
       <ClusterLayer trips={trips} layers={layers} />
     </MapContainer>
   )

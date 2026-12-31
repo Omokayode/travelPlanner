@@ -8,7 +8,7 @@ import { HttpError, handler, parseBody } from '@/lib/http'
 import { dateSchema } from '@/lib/schemas'
 import { getImmichConfig, immichErrorMessage } from '@/lib/immich'
 import { ndjsonResponse } from '@/lib/server/ndjson'
-import { homePosition, ownPhotos, photoPoints } from '@/lib/server/photoTrips'
+import { homeTimeline, ownPhotos, photoPoints } from '@/lib/server/photoTrips'
 import { addAttractions } from '@/lib/server/attractions'
 import { addDays, routeForDates } from '@/lib/domain/photoTrips'
 
@@ -24,8 +24,8 @@ export const POST = handler(async (req: NextRequest) => {
   const { from, to } = await parseBody(req, body)
   const cfg = await getImmichConfig()
   if (!cfg) throw new HttpError(503, 'Immich is not set up (Settings → Photos)')
-  const home = await homePosition()
-  if (!home) throw new HttpError(400, 'Set your home city first (Settings)')
+  const homes = await homeTimeline()
+  if (!homes) throw new HttpError(400, 'Set your home city first (Settings)')
   return ndjsonResponse(
     'route',
     async (progress) => {
@@ -33,9 +33,9 @@ export const POST = handler(async (req: NextRequest) => {
         const points = await photoPoints(cfg, addDays(from, -2), addDays(to, 2), (n) => progress(`Reading photos… ${n.toLocaleString()} with a location`))
         progress('Keeping your own photos…')
         const own = await ownPhotos(cfg, points, addDays(from, -2), addDays(to, 2))
-        const base = routeForDates(own.points, home, from, to)
+        const base = routeForDates(own.points, homes, from, to)
         progress('Looking for well-known places in your photos…')
-        return { source: own.source, route: base ? await addAttractions(base, own.points, home) : null }
+        return { source: own.source, route: base ? await addAttractions(base, own.points, homes(from)) : null }
       } catch (err) {
         throw new Error(immichErrorMessage(err))
       }

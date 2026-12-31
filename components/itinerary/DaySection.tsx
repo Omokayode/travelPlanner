@@ -10,6 +10,7 @@ import { appleDirections, googleDirections } from '@/lib/domain/mapLinks'
 import clsx from 'clsx'
 import type { Day, Lodging, Place, Travel } from '@/lib/types'
 import { dayTotals } from '@/lib/domain/trip'
+import { dayCities } from '@/lib/domain/dayLabel'
 import { haversineMiles } from '@/lib/domain/geo'
 import { formatMiles, formatMinutes } from '@/lib/format'
 import { todayLocal, addDays } from '@/lib/domain/dates'
@@ -93,6 +94,7 @@ const DaySection = forwardRef<HTMLElement, Props>(function DaySection(
 
   const totals = dayTotals(day)
   const places = day.places
+  const where = dayCities(day).join(', ')
   const today = todayLocal()
   const showWeather = day.date >= today && day.date <= addDays(today, 14)
   const save = (patch: Partial<Day>) => onSave({ ...day, ...patch })
@@ -146,7 +148,10 @@ const DaySection = forwardRef<HTMLElement, Props>(function DaySection(
         <div className="flex-1 min-w-0">
           <h2 id={`day-h-${day.dayNumber}`} className="text-xl sm:text-2xl font-bold text-ink flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: color }} aria-hidden />
-            {format(parseISO(day.date), 'EEEE, MMMM do')}
+            <span>
+              {format(parseISO(day.date), 'EEE, MMM d')}
+              {where && <span className="text-ink-2 font-semibold"> · {where}</span>}
+            </span>
           </h2>
           {editingTitle && !readOnly ? (
             <input
@@ -164,7 +169,7 @@ const DaySection = forwardRef<HTMLElement, Props>(function DaySection(
           ) : (
             <button type="button" disabled={readOnly} onClick={() => setEditingTitle(true)}
               className={clsx('text-sm mt-0.5', day.title ? 'text-ink-2 font-medium' : 'text-ink-4 hover:text-ink-2')}>
-              Day {day.dayNumber}{day.title ? ` · ${day.title}` : readOnly ? '' : ' · Add a title'}
+              {day.title ? day.title : readOnly ? '' : 'Add a title'}
             </button>
           )}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 text-xs text-ink-3">
@@ -274,7 +279,7 @@ const DaySection = forwardRef<HTMLElement, Props>(function DaySection(
                   onDropAt(day.dayNumber, places.length)
                 }}
               >
-                Drop here for the end of day {day.dayNumber}
+                Drop here for the end of {format(parseISO(day.date), 'EEE, MMM d')}
               </li>
             )}
           </ol>

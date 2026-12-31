@@ -8,7 +8,7 @@ import { api, reportError, toast } from '@/lib/client'
 
 const MAX = 80
 
-export default function TripTitle({ tripId, name, onRenamed }: { tripId: string; name: string; onRenamed: () => void }) {
+export default function TripTitle({ tripId, name, onRenamed, readOnly }: { tripId: string; name: string; onRenamed: () => void; readOnly?: boolean }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(name)
   const [saving, setSaving] = useState(false)
@@ -44,6 +44,7 @@ export default function TripTitle({ tripId, name, onRenamed }: { tripId: string;
     }
   }
 
+  if (readOnly) return <h1 className="font-display text-3xl sm:text-4xl font-semibold text-ink leading-tight">{name}</h1>
   if (!editing)
     return (
       <h1 className="group font-display text-3xl sm:text-4xl font-semibold text-ink leading-tight">

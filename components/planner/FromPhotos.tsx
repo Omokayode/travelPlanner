@@ -126,9 +126,9 @@ export default function FromPhotos({ onCancel }: { onCancel: () => void }) {
             {route.to.assumed ? ' (assumed)' : ''}
           </p>
           <ol className="space-y-1.5">
-            {route.days.map((d, i) => (
+            {route.days.map((d) => (
               <li key={d.date} className="tp-card p-3 text-sm">
-                <span className="text-ink-3 mr-2">Day {i + 1} · {fmt(d.date)}</span>
+                <span className="text-ink-3 mr-2">{fmt(d.date)}</span>
                 <span className="text-ink-2">{d.cities.map((c) => c.city).join(' → ') || 'No photos away from home'}</span>
               </li>
             ))}

@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { format, parseISO } from 'date-fns'
-import { ArrowLeft, BedDouble, Camera, Car, CalendarDays, Edit2, Layers, Map as MapIcon, MapPin, Package, Plane, Receipt, Route, Train, Trash2, X, ListOrdered } from 'lucide-react'
+import { ArrowLeft, BedDouble, Camera, Car, CalendarDays, Edit2, Layers, Eye, Lock, LockOpen, Map as MapIcon, MapPin, Package, Plane, Receipt, Route, Train, Trash2, X, ListOrdered } from 'lucide-react'
 import clsx from 'clsx'
 import Navbar from '@/components/Navbar'
 import PageSkeleton from '@/components/ui/PageSkeleton'
@@ -33,9 +33,10 @@ import type { Day, Lodging, Place, Travel, Trip } from '@/lib/types'
 import { lodgingForDate, tripStats } from '@/lib/domain/trip'
 import { todayLocal } from '@/lib/domain/dates'
 import { cityName } from '@/lib/domain/cities'
+import { dayHeading, dayWhere } from '@/lib/domain/dayLabel'
 import { dayColor } from '@/lib/dayColors'
 import { formatMiles } from '@/lib/format'
-import { api, reportError } from '@/lib/client'
+import { api, reportError, toast } from '@/lib/client'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 
 const TYPE_ICONS = { road_trip: Car, flight: Plane, train: Train, mixed: Layers }
@@ -208,6 +209,27 @@ export default function TripPage() {
     document.getElementById(`place-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }
 
+  /** Locked = the trip opens in view mode (no edit buttons). Edit still works; it's a view, not a block. */
+  const [editMode, setEditMode] = useState<boolean | null>(null) // null = follow the lock
+  const setLocked = async (locked: boolean) => {
+    try {
+      await api(`/api/trips/${tripId}`, 'PUT', { locked })
+      setTrip((t) => (t ? { ...t, locked } : t))
+      setEditMode(null)
+      toast.info(locked ? 'Trip locked — it opens without edit buttons' : 'Trip unlocked')
+    } catch (err) {
+      reportError(err, locked ? 'Could not lock the trip' : 'Could not unlock the trip')
+    }
+  }
+  const [lockHintHidden, setLockHintHidden] = useState(true)
+  useEffect(() => {
+    setLockHintHidden(typeof window !== 'undefined' && localStorage.getItem(`tp-lock-hint-${tripId}`) === 'no')
+  }, [tripId])
+  const hideLockHint = () => {
+    localStorage.setItem(`tp-lock-hint-${tripId}`, 'no')
+    setLockHintHidden(true)
+  }
+
   const handleDelete = async () => {
     const ok = await confirmDialog({
       title: `Delete “${trip?.name}”?`,
@@ -225,7 +247,7 @@ export default function TripPage() {
   }
 
   const days = useMemo(() => [...(trip?.days || [])].sort((a, b) => a.dayNumber - b.dayNumber), [trip])
-  const mapDays = useMemo(() => days.map((d) => ({ dayNumber: d.dayNumber, color: dayColor(d.dayNumber), places: d.places })), [days])
+  const mapDays = useMemo(() => days.map((d) => ({ dayNumber: d.dayNumber, date: d.date, color: dayColor(d.dayNumber), places: d.places })), [days])
 
   if (loading)
     return (
@@ -240,7 +262,11 @@ export default function TripPage() {
   const stats = tripStats(trip)
   const todayDay = days.find((d) => d.date === todayLocal())
   const showMap = view === 'itinerary'
-  const dayOptions = days.map((d) => ({ dayNumber: d.dayNumber, label: `Day ${d.dayNumber} · ${format(parseISO(d.date), 'EEE, MMM d')}` }))
+  const dayOptions = days.map((d) => ({ dayNumber: d.dayNumber, label: dayHeading(d) }))
+  const dateOf = (n: number) => days.find((d) => d.dayNumber === n)?.date
+  const locked = !!trip.locked
+  const viewOnly = editMode === null ? locked : !editMode
+  const finished = trip.endDate < todayLocal()
 
   return (
     <div className="min-h-screen bg-page">
@@ -264,7 +290,7 @@ export default function TripPage() {
                           className={clsx('block px-3 py-1.5 rounded-lg border-l-2', activeDay === d.dayNumber ? 'bg-ink/5 text-ink' : 'text-ink-3 hover:text-ink border-transparent')}
                           style={activeDay === d.dayNumber ? { borderColor: dayColor(d.dayNumber) } : undefined}>
                           <span className="font-medium">{format(parseISO(d.date), 'EEE M/d')}</span>
-                          <span className="block text-xs truncate">{d.title || d.places[d.places.length - 1]?.location.city || d.places[0]?.name || '—'}</span>
+                          <span className="block text-xs truncate">{dayWhere(d) || '—'}</span>
                         </a>
                       </li>
                     ))}
@@ -277,7 +303,22 @@ export default function TripPage() {
 
         {/* ── middle: header + the chosen view ── */}
         <main className="min-w-0 px-4 sm:px-6 py-5">
-          <CoverPicker tripId={tripId} cover={trip.coverPhotoUrl} immich={!!appSettings?.immichConfigured} onChanged={() => load(true)} />
+          <CoverPicker tripId={tripId} cover={trip.coverPhotoUrl} immich={!!appSettings?.immichConfigured} onChanged={() => load(true)} readOnly={viewOnly} />
+          {locked && !viewOnly && (
+            <div className="mb-3 flex items-center gap-2 rounded-xl border border-line bg-ink/[0.03] px-3 py-2 text-sm text-ink-2">
+              <Lock className="w-4 h-4 text-ink-3 shrink-0" />
+              <span className="flex-1">Editing a locked trip.</span>
+              <button type="button" onClick={() => setEditMode(null)} className="text-accent hover:underline text-xs font-medium">Done</button>
+            </div>
+          )}
+          {!locked && finished && !lockHintHidden && (
+            <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-sm text-ink-2">
+              <Lock className="w-4 h-4 text-accent shrink-0" />
+              <span className="flex-1">Trip finished — lock it? It opens as a clean view without edit buttons (you can still edit).</span>
+              <button type="button" onClick={() => { hideLockHint(); setLocked(true) }} className="tp-btn-primary py-1 px-3 text-xs">Lock</button>
+              <button type="button" onClick={hideLockHint} className="text-xs text-ink-3 hover:text-ink">Not now</button>
+            </div>
+          )}
           <header className="flex items-start gap-3 mb-4">
             <Link href="/" aria-label="All trips" className="mt-1 p-2 rounded-lg text-ink-3 hover:text-ink hover:bg-ink/5">
               <ArrowLeft className="w-4 h-4" />
@@ -286,23 +327,38 @@ export default function TripPage() {
               <div className="flex items-center gap-2 text-xs font-medium text-ink-3 uppercase tracking-wide">
                 <TypeIcon className="w-4 h-4 text-accent" /> {trip.type.replace('_', ' ')}
               </div>
-              <TripTitle tripId={tripId} name={trip.name} onRenamed={() => load(true)} />
+              <TripTitle tripId={tripId} name={trip.name} onRenamed={() => load(true)} readOnly={viewOnly} />
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-3 mt-1">
                 <span className="flex items-center gap-1.5">
                   <CalendarDays className="w-4 h-4" />
                   {format(parseISO(trip.startDate), 'MMM d')} – {format(parseISO(trip.endDate), 'MMM d, yyyy')} · {days.length} days
                 </span>
-                <button type="button" onClick={() => setEditingDates(true)} className="text-accent/80 hover:text-accent inline-flex items-center gap-1">
-                  <Edit2 className="w-3 h-3" /> Edit dates
-                </button>
+                {!viewOnly && (
+                  <button type="button" onClick={() => setEditingDates(true)} className="text-accent/80 hover:text-accent inline-flex items-center gap-1">
+                    <Edit2 className="w-3 h-3" /> Edit dates
+                  </button>
+                )}
               </div>
             </div>
-            <PhotoCheck tripId={tripId} onApplied={() => load(true)} />
-            <ConfirmationPaste tripId={tripId} onSaved={() => load(true)} />
+            {!viewOnly && <PhotoCheck tripId={tripId} onApplied={() => load(true)} />}
+            {!viewOnly && <ConfirmationPaste tripId={tripId} onSaved={() => load(true)} />}
             <ShareTrip tripId={tripId} token={trip.shareToken} />
-            <button type="button" onClick={handleDelete} aria-label="Delete trip" className="p-2 rounded-lg text-ink-3 hover:text-danger hover:bg-red-500/10">
-              <Trash2 className="w-4 h-4" />
+            {locked && (
+              <button type="button" onClick={() => setEditMode(viewOnly)} aria-pressed={!viewOnly}
+                className={clsx('inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border', viewOnly ? 'border-line text-ink-2 hover:text-ink' : 'border-emerald-500/40 text-accent')}>
+                {viewOnly ? <><Edit2 className="w-3.5 h-3.5" /> Edit</> : <><Eye className="w-3.5 h-3.5" /> View</>}
+              </button>
+            )}
+            <button type="button" onClick={() => setLocked(!locked)} aria-pressed={locked} aria-label={locked ? 'Unlock trip' : 'Lock trip'}
+              title={locked ? 'Unlock trip (always show edit buttons)' : 'Lock trip (open without edit buttons)'}
+              className={clsx('p-2 rounded-lg hover:bg-ink/5', locked ? 'text-accent' : 'text-ink-3 hover:text-ink')}>
+              {locked ? <Lock className="w-4 h-4" /> : <LockOpen className="w-4 h-4" />}
             </button>
+            {!viewOnly && (
+              <button type="button" onClick={handleDelete} aria-label="Delete trip" className="p-2 rounded-lg text-ink-3 hover:text-danger hover:bg-red-500/10">
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
           </header>
 
           {/* views on phones / tablets */}
@@ -357,6 +413,7 @@ export default function TripPage() {
                   lodging={lodgingForDate(trip.lodgings, d.date)}
                   previousEnd={days[i - 1]?.places[days[i - 1].places.length - 1]}
                   saving={saving.has(d.dayNumber)}
+                  readOnly={viewOnly}
                   activePlaceId={activePlace}
                   onSave={saveDay}
                   onFocusPlace={(id) => focusPlace(id, d.dayNumber)}
@@ -371,7 +428,9 @@ export default function TripPage() {
             </>
           )}
 
-          {view === 'photos' && <ImmichPanel tripId={tripId} startDate={trip.startDate} endDate={trip.endDate} onPlacesAdded={() => load(true)} />}
+          {view === 'photos' && <ImmichPanel tripId={tripId} startDate={trip.startDate} endDate={trip.endDate} onPlacesAdded={() => load(true)} readOnly={viewOnly} />}
+          {/* view mode (a locked trip): lodging, packing and budget stay readable, their controls are disabled */}
+          <fieldset disabled={viewOnly} className="contents">
           {view === 'lodging' && (
             <div className="max-w-2xl">
               <LodgingPanel trip={trip} onUpdate={(lodgings: Lodging[]) => setTrip((t) => (t ? { ...t, lodgings } : t))} />
@@ -387,6 +446,7 @@ export default function TripPage() {
               <BudgetPanel tripId={tripId} trip={trip} />
             </div>
           )}
+          </fieldset>
         </main>
 
         {/* ── right: map of the day being read (wide screens) ── */}
@@ -396,7 +456,7 @@ export default function TripPage() {
               <PlacesMap days={mapDays} lodgings={trip.lodgings} focusDay={activeDay} activePlaceId={activePlace} onPlaceClick={revealPlace} />
               <div className="absolute top-3 left-3 z-[500] px-3 py-1.5 rounded-full bg-page/90 backdrop-blur text-xs font-medium text-ink shadow flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full" style={{ background: dayColor(activeDay) }} />
-                Day {activeDay}
+                {dateOf(activeDay) ? dayHeading(days.find((d) => d.dayNumber === activeDay)!) : ''}
               </div>
             </div>
           </div>
@@ -419,7 +479,7 @@ export default function TripPage() {
                   className={clsx('px-3 py-1.5 rounded-full text-xs whitespace-nowrap border',
                     activeDay === d.dayNumber ? 'text-white border-transparent' : 'border-line text-ink-2')}
                   style={activeDay === d.dayNumber ? { background: dayColor(d.dayNumber) } : undefined}>
-                  Day {d.dayNumber}
+                  {format(parseISO(d.date), 'EEE M/d')}
                 </button>
               ))}
             </div>
@@ -475,7 +535,7 @@ export default function TripPage() {
         }}
       />
 
-      {todayDay && <QuickAdd tripId={tripId} day={todayDay} onSaved={() => load(true)} />}
+      {todayDay && !viewOnly && <QuickAdd tripId={tripId} day={todayDay} onSaved={() => load(true)} />}
     </div>
   )
 }

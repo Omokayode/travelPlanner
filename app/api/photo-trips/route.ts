@@ -49,12 +49,14 @@ const body = z.object({
 function markAirports(places: PlaceInput[], transit: Set<string>) {
   return places.map((p, i) => {
     if (!transit.has(p.id) || !(p.travel?.mode === 'flight' || places[i + 1]?.travel?.mode === 'flight')) return p
+    if (p.category === 'airport') return p // already the airport (a photo was taken there)
     return { ...p, name: `${p.name} (airport)`, category: 'airport' as const, location: { ...p.location, name: `${p.name} (airport)`, city: undefined } }
   })
 }
 
 const cityPlace = (c: z.infer<typeof city>, prev: PlaceInput | undefined): PlaceInput => {
   const coords = { lat: c.lat, lng: c.lng }
+  const prevAt = prev ? { ...prev.location.coords, airport: prev.category === 'airport' ? true : undefined } : null
   return placeSchema.parse({
     id: randomUUID(),
     name: c.city,
@@ -65,7 +67,7 @@ const cityPlace = (c: z.infer<typeof city>, prev: PlaceInput | undefined): Place
       : c.attraction
         ? { name: c.attraction.name, coords }
         : { name: c.city, city: c.city, state: c.state ?? undefined, country: c.country ?? undefined, coords },
-    travel: prev ? { mode: hopMode(prev.location.coords, coords), auto: true } : undefined,
+    travel: prevAt ? { mode: hopMode(prevAt, { ...coords, airport: c.airport ?? undefined }), auto: true } : undefined,
     visited: true,
   })
 }

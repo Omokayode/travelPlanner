@@ -151,6 +151,8 @@ export const tripUpdateSchema = z
   .object({
     ...tripFields,
     lodgings: z.array(lodgingSchema).max(500).optional(),
+    /** open in view mode, without edit buttons */
+    locked: z.boolean().optional(),
   })
   .partial()
 

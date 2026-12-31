@@ -6,6 +6,7 @@ anything to do when upgrading (database changes run by themselves when the conta
 
 | Version | Date | Highlights |
 |---|---|---|
+| [1.13.0](1.13.0.md) | 2026-12-31 | Where you've lived, photo trips worldwide, places-first Where I've been and dashboard, National Parks, lock a trip, faster photos |
 | [1.12.0](1.12.0.md) | 2026-12-30 | Check with photos on any trip, New trip from my photos, choose cover photos |
 | [1.11.3](1.11.3.md) | 2026-12-30 | Curved flights, real airports, estimated flight prices, paste a confirmation email |
 | [1.11.2](1.11.2.md) | 2026-12-30 | Trips from photos: only your "Captured by Me" album, flights skipped, where a trip started and ended |

@@ -50,6 +50,7 @@ function view(a: ImmichAsset) {
     type: a.type,
     originalFileName: a.originalFileName,
     thumbUrl: `/api/immich/assets/${a.id}/thumbnail`,
+    smallUrl: `/api/immich/assets/${a.id}/small`,
     fullUrl: `/api/immich/assets/${a.id}/original`,
     // localDateTime is the wall-clock time where the photo was taken (what a trip day means)
     takenAt: a.localDateTime || a.fileCreatedAt,

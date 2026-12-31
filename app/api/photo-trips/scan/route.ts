@@ -12,7 +12,7 @@ import { HttpError, handler, parseBody } from '@/lib/http'
 import { dateSchema } from '@/lib/schemas'
 import { getImmichConfig, immichErrorMessage } from '@/lib/immich'
 import { ndjsonResponse } from '@/lib/server/ndjson'
-import { homePosition, ownPhotos, photoPoints } from '@/lib/server/photoTrips'
+import { homeTimeline, ownPhotos, photoPoints } from '@/lib/server/photoTrips'
 import { addAttractions } from '@/lib/server/attractions'
 import { isoDate } from '@/lib/server/store'
 import { addDays, findRuns } from '@/lib/domain/photoTrips'
@@ -29,8 +29,8 @@ export const POST = handler(async (req: NextRequest) => {
   const { from, to, minMiles } = await parseBody(req, body)
   const cfg = await getImmichConfig()
   if (!cfg) throw new HttpError(503, 'Immich is not set up (Settings → Photos)')
-  const home = await homePosition()
-  if (!home) throw new HttpError(400, 'Set your home city first (Settings) — trips are days far from home')
+  const homes = await homeTimeline()
+  if (!homes) throw new HttpError(400, 'Set your home city first (Settings) — trips are days far from home')
 
   return ndjsonResponse(
     'runs',
@@ -52,12 +52,12 @@ export const POST = handler(async (req: NextRequest) => {
       }
       progress('Looking for trips…')
       const trips = await prisma.trip.findMany({ select: { startDate: true, endDate: true } })
-      const runs = findRuns(own.points, home, trips.map((t) => ({ start: isoDate(t.startDate), end: isoDate(t.endDate) })), { minMiles: minMiles ?? 200 })
+      const runs = findRuns(own.points, homes, trips.map((t) => ({ start: isoDate(t.startDate), end: isoDate(t.endDate) })), { minMiles: minMiles ?? 200 })
         // the 2 extra days each side are only for where a trip started/ended
         .filter((r) => r.end >= from && r.start <= to)
       progress('Looking for well-known places in your photos…')
       for (const r of runs) {
-        const withSights = await addAttractions({ start: r.start, end: r.end, from: r.from, to: r.to, days: r.days, photos: r.photos, sampleAssetId: r.sampleAssetId, maxMiles: r.maxMiles }, own.points, home, 4)
+        const withSights = await addAttractions({ start: r.start, end: r.end, from: r.from, to: r.to, days: r.days, photos: r.photos, sampleAssetId: r.sampleAssetId, maxMiles: r.maxMiles }, own.points, homes(r.start), 4)
         r.days = withSights.days
       }
       const inRange = (d: string) => d >= from && d <= to

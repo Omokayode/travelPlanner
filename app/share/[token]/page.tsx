@@ -32,7 +32,7 @@ export default async function SharedTripPage({ params }: { params: { token: stri
   const trip = await load(params.token)
   if (!trip) notFound()
 
-  const mapDays = trip.days.map((d) => ({ dayNumber: d.dayNumber, color: dayColor(d.dayNumber), places: d.places }))
+  const mapDays = trip.days.map((d) => ({ dayNumber: d.dayNumber, date: d.date, color: dayColor(d.dayNumber), places: d.places }))
   const miles = Math.round(trip.days.flatMap((d) => d.places).reduce((n, p) => n + (p.travel?.distance || 0), 0))
   const days = daysInclusive(trip.startDate, trip.endDate)
 

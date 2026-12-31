@@ -6,7 +6,7 @@ import { immichFetch, type ImmichConfig } from '@/lib/immich'
 import { cameraName, photoDay } from '@/lib/domain/photoTrips'
 import { rankCovers, type CoverPhoto } from '@/lib/domain/covers'
 import { addDays } from '@/lib/domain/dates'
-import { homePosition, ownPhotos } from '@/lib/server/photoTrips'
+import { homeTimeline, ownPhotos } from '@/lib/server/photoTrips'
 
 interface Asset {
   id: string
@@ -86,7 +86,7 @@ export interface CoverChoices {
 }
 
 export async function coverChoices(cfg: ImmichConfig, from: string, to: string, n = 6): Promise<CoverChoices> {
-  const [photos, smart, home] = await Promise.all([tripPhotos(cfg, from, to), smartRanks(cfg, from, to), homePosition()])
+  const [photos, smart, home] = await Promise.all([tripPhotos(cfg, from, to), smartRanks(cfg, from, to), homeTimeline().then((h) => h?.(from) ?? null)])
   const own = (await ownPhotos(cfg, photos, from, to)).points as CoverPhoto[]
   for (const p of own) {
     const r = smart.get(p.assetId)

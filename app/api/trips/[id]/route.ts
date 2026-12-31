@@ -32,6 +32,7 @@ export const PUT = handler(async (req: NextRequest, { params }: Ctx) => {
         isActive: body.isActive,
         vehicle: body.vehicle ? (body.vehicle as Prisma.InputJsonObject) : undefined,
         homeCoords: body.homeCoords ? (body.homeCoords as Prisma.InputJsonObject) : undefined,
+        locked: body.locked,
       },
     })
     if (body.lodgings) await replaceLodgings(tx, params.id, body.lodgings)

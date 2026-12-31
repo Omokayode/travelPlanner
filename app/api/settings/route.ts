@@ -9,6 +9,7 @@ import { MAP_STYLE_IDS } from '@/lib/mapStyles'
 import { TOLL_PASSES, tollPassId } from '@/lib/domain/google'
 import { parseTollRates } from '@/lib/domain/tolls'
 import { parseFlightFare } from '@/lib/domain/fares'
+import { currentHome, homesFrom, normalizeSince, sortHomes } from '@/lib/domain/homes'
 
 export const dynamic = 'force-dynamic' // never pre-render or cache at build time
 
@@ -49,6 +50,17 @@ const settingsInput = z
     savedVehicles: z.array(vehicle).max(50).optional(),
     /** "City, State" you travel from — not counted as a city visited */
     homeCity: z.string().trim().max(200).nullable().optional(),
+    /** where you lived over time (lib/domain/homes.ts); the newest becomes homeCity. [] = none */
+    homes: z
+      .array(
+        z.object({
+          label: z.string().trim().min(1).max(200),
+          coords: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).nullable().optional(),
+          since: z.string().trim().max(10).nullable().optional(),
+        }),
+      )
+      .max(30)
+      .optional(),
     /** Ollama model for planning; null = server default */
     aiModel: z.string().trim().max(120).regex(/^[\w.:/-]*$/).nullable().optional(),
     /** Google keys: only written when typed in ('' leaves the saved one alone) */
@@ -84,6 +96,8 @@ async function publicView(s: Stored) {
   const mapsSet = Boolean(googleMapsKey || process.env.GOOGLE_MAPS_KEY)
   return {
     ...rest,
+    /** always a list: before the timeline was used, the single home city */
+    homes: homesFrom(s.homes, s.homeCity),
     tollPass: tollPassId(s.tollPass),
     tollRates: parseTollRates(s.tollRates),
     tollRatesCustom: s.tollRates != null,
@@ -103,8 +117,16 @@ async function publicView(s: Stored) {
 export const GET = handler(async () => NextResponse.json(await publicView(await load())))
 
 export const PUT = handler(async (req: NextRequest) => {
-  const { immichApiKey, clearImmichApiKey, googleServerKey, clearGoogleServerKey, googleMapsKey, clearGoogleMapsKey, tollRates: rates, flightFare: fare, ...rest } = await parseBody(req, settingsInput)
+  const { immichApiKey, clearImmichApiKey, googleServerKey, clearGoogleServerKey, googleMapsKey, clearGoogleMapsKey, tollRates: rates, flightFare: fare, homes, ...rest } = await parseBody(req, settingsInput)
   const data: Prisma.AppSettingsUpdateInput = { ...rest }
+  if (homes !== undefined) {
+    // one home without a date (the earliest), dates as YYYY-MM-DD, oldest first; the newest is the home city
+    const list = sortHomes(homes.map((h) => ({ label: h.label, coords: h.coords ?? null, since: normalizeSince(h.since) })))
+    const seenUndated = list.findIndex((h) => !h.since)
+    const clean = list.filter((h, i) => h.since || i === seenUndated)
+    data.homes = clean.length ? (clean as unknown as Prisma.InputJsonValue) : Prisma.DbNull
+    data.homeCity = currentHome(clean)?.label ?? null
+  }
   if (googleServerKey) data.googleServerKey = googleServerKey
   if (clearGoogleServerKey) data.googleServerKey = null
   if (googleMapsKey) data.googleMapsKey = googleMapsKey
@@ -118,14 +140,20 @@ export const PUT = handler(async (req: NextRequest) => {
   if (data.homeCity === '') data.homeCity = null
   if (data.aiModel === '') data.aiModel = null
   const saved = await prisma.$transaction(async (tx) => {
-    const before = await tx.appSettings.findUnique({ where: { id: 'singleton' }, select: { homeCity: true } })
+    const before = await tx.appSettings.findUnique({ where: { id: 'singleton' }, select: { homeCity: true, homes: true } })
+    // an old client changing only the home city: the newest home follows
+    if (homes === undefined && data.homeCity !== undefined && Array.isArray(before?.homes) && before.homes.length) {
+      const list = homesFrom(before.homes, null)
+      list[list.length - 1] = { label: (data.homeCity as string | null) ?? list[list.length - 1].label, coords: null, since: list[list.length - 1].since }
+      data.homes = list as unknown as Prisma.InputJsonValue
+    }
     const s = await tx.appSettings.upsert({
       where: { id: 'singleton' },
       create: { id: 'singleton', ...(data as Omit<Prisma.AppSettingsCreateInput, 'id'>) },
       update: data,
     })
-    // a different home city changes what counts as visited on every trip
-    if ((before?.homeCity ?? null) !== s.homeCity) {
+    // a different home (or home history) changes what counts as visited on every trip
+    if ((before?.homeCity ?? null) !== s.homeCity || JSON.stringify(before?.homes ?? null) !== JSON.stringify(s.homes ?? null)) {
       const trips = await tx.trip.findMany({ select: { id: true } })
       for (const t of trips) await recomputeVisitedCities(tx, t.id)
     }
