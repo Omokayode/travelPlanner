@@ -16,8 +16,10 @@ import { toTrip, tripInclude } from '@/lib/server/store'
 import { cityLabel, cityName, countStays } from '@/lib/domain/cities'
 import { airportLabel, flightArc } from '@/lib/domain/geo'
 import { homeLabelAt, homesFrom } from '@/lib/domain/homes'
-import { npsSiteAt } from '@/lib/domain/nps'
-import { region } from '@/lib/domain/regions'
+import { NPS_SITES, npsSiteAt } from '@/lib/domain/nps'
+
+const npsSite = (code: string) => NPS_SITES.find((s) => s.code === code)
+import { region, stateFromCode } from '@/lib/domain/regions'
 import { majorCity } from '@/lib/domain/majorPlaces'
 import { sameCity } from '@/lib/domain/photoPlaces'
 import { savedHomes } from '@/lib/server/photoTrips'
@@ -183,9 +185,12 @@ export const GET = handler(async (req: NextRequest) => {
         if (!NOT_A_VISIT.has(p.category)) {
           const site = npsSiteAt(c)
           if (site) {
-            const park = parks.get(site.code) ?? { code: site.code, name: site.name, kind: site.kind, state, country, lat: site.lat, lng: site.lng, first: d.date, trips: [] }
+            // every National Park Service site is in the United States (1.17: places without a state still count there)
+            const park = parks.get(site.code) ?? { code: site.code, name: site.name, kind: site.kind, state: (country === 'United States' && state) || stateFromCode(site.state), country: 'United States', lat: site.lat, lng: site.lng, first: d.date, trips: [] }
             addTrip(park.trips, ref)
             parks.set(site.code, park)
+            if (park.state) states.add(`United States|${park.state}`)
+            countries.add('United States')
           }
         }
         if (!label) return
@@ -235,13 +240,16 @@ export const GET = handler(async (req: NextRequest) => {
     if (r.kind === 'park') {
       if (!r.key.startsWith('park:')) continue
       const code = r.key.slice(5)
-      if (!parks.has(code)) parks.set(code, { code, name: r.name, kind: r.parkKind === 'monument' ? 'monument' : 'park', state: reg.state, country: reg.country, lat: r.lat, lng: r.lng, first: isoDate(r.firstDate), last: isoDate(r.lastDate), trips: [], source: 'photos' })
+      const st = (reg.country === 'United States' && reg.state) || stateFromCode(npsSite(code)?.state)
+      if (st) states.add(`United States|${st}`)
+      countries.add('United States')
+      if (!parks.has(code)) parks.set(code, { code, name: r.name, kind: r.parkKind === 'monument' ? 'monument' : 'park', state: st, country: 'United States', lat: r.lat, lng: r.lng, first: isoDate(r.firstDate), last: isoDate(r.lastDate), trips: [], source: 'photos' })
     } else {
       if (Array.from(cities.values()).some((c) => sameCity(c, r))) continue
       cities.set(r.key, { name: r.name, state: reg.state, country: reg.country, lat: r.lat, lng: r.lng, trips: [], dayNumbers: new Map(), source: 'photos', photoDays: r.days, photoVisits: Math.max(r.visits, 1), first: isoDate(r.firstDate), last: isoDate(r.lastDate) })
     }
-    if (reg.state) states.add(`${reg.country || ''}|${reg.state}`)
-    if (reg.country) countries.add(reg.country)
+    if (r.kind !== 'park' && reg.state) states.add(`${reg.country || ''}|${reg.state}`)
+    if (r.kind !== 'park' && reg.country) countries.add(reg.country)
   }
 
   const places = Array.from(cities.values())

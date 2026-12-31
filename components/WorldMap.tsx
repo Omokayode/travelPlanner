@@ -259,10 +259,15 @@ export default function WorldMap({
   sights?: MapSight[]
   focus?: [number, number][] | null
 }) {
+  // fit to the routes and the places shown (a country filter can leave places with no route)
   const bounds = useMemo(() => {
-    const pts: [number, number][] = trips.flatMap((t) => t.legs.flatMap((l) => [l.coords[0], l.coords[l.coords.length - 1]]))
+    const pts: [number, number][] = [
+      ...trips.flatMap((t) => t.legs.flatMap((l) => [l.coords[0], l.coords[l.coords.length - 1]])),
+      ...places.map((p) => [p.lat, p.lng] as [number, number]),
+      ...parks.map((p) => [p.lat, p.lng] as [number, number]),
+    ]
     return pts.length ? L.latLngBounds(pts) : null
-  }, [trips])
+  }, [trips, places, parks])
 
   return (
     <MapContainer center={[39.5, -95]} zoom={4} zoomControl={false} worldCopyJump style={{ height: '100%', width: '100%', borderRadius: 0 }}>
