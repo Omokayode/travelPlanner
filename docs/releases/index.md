@@ -6,6 +6,7 @@ anything to do when upgrading (database changes run by themselves when the conta
 
 | Version | Date | Highlights |
 |---|---|---|
+| [1.15.0](1.15.0.md) | 2026-12-31 | Overnight travel belongs to the day you arrive; Check with photos can replace a town |
 | [1.14.1](1.14.1.md) | 2026-12-31 | Photo trips: long stays stay one trip, the town you stayed in keeps its name |
 | [1.14.0](1.14.0.md) | 2026-12-31 | Trip log: fuel stops, miles and MPG, tolls, lodging and who paid |
 | [1.13.1](1.13.1.md) | 2026-12-31 | Which photos are yours: albums and phones by date; a trip's photos can show only yours |

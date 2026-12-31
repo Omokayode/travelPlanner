@@ -66,6 +66,9 @@ export interface TravelContext {
   tollRates?: TollRates
   /** default flight ticket (Settings; looked up once per save when not given) */
   flightFare?: FlightFare
+  /** where the day before ended (lib/server/overnight previousDayEnd): the first place's travel, if
+   *  any, is an overnight leg from there; without it the first place has no travel */
+  before?: Coordinates | null
 }
 
 export interface PlannedPlace extends PlaceInput {
@@ -120,14 +123,15 @@ async function pool<T, R>(items: T[], limit: number, fn: (x: T, i: number) => Pr
   return out
 }
 
-/** Fill in travel for a day's places (in order). Network calls happen here, outside any transaction. */
+/** Fill in travel for a day's places (in order; ctx.before = where the day before ended). Network calls happen here, outside any transaction. */
 export async function planTravel(places: PlaceInput[], ctx: TravelContext): Promise<PlannedPlace[]> {
   const google = ctx.google !== undefined ? ctx.google : await googleKeys().catch(() => null)
   const c: TravelContext = { ...ctx, google, tollRates: ctx.tollRates ?? (await savedTollRates()), flightFare: ctx.flightFare ?? (await savedFlightFare()) }
   const fare = c.flightFare!
   return pool(places, 4, async (p, i): Promise<PlannedPlace> => {
-    if (i === 0) return { ...p, travel: undefined, travelKey: null }
-    const prev = places[i - 1].location.coords
+    // the first place: no travel, unless it's an overnight leg from where the day before ended
+    if (i === 0 && (!p.travel || !ctx.before)) return { ...p, travel: undefined, travelKey: null }
+    const prev = i === 0 ? (ctx.before as Coordinates) : places[i - 1].location.coords
     const key = hopKey(prev, p.location.coords)
     const given: Travel = p.travel ?? { mode: 'drive', auto: true }
 

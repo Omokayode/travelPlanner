@@ -13,6 +13,8 @@ import { AIRPORTS, airportPlaceName } from '@/lib/domain/airports'
 import { airportCode } from '@/lib/domain/geo'
 import { readConfirmationWithAi } from '@/lib/server/ai'
 import { dayInclude, isoDate, recomputeVisitedCities, replaceDayPlaces, replaceLodgings, toDay, toLodging } from '@/lib/server/store'
+import { previousDayEnd } from './overnight'
+import { addDays } from '@/lib/domain/dates'
 import { planTravel } from '@/lib/server/travel'
 import { searchPlaces } from '@/lib/osm'
 import { placeSchema, type LodgingInput, type PlaceInput } from '@/lib/schemas'
@@ -81,7 +83,7 @@ function airportPlace(code: string, keep: PlaceInput): PlaceInput | null {
   return placeSchema.parse({ ...keep, name, category: 'airport', location: { name: `${a.name} (${a.iata})`, state: a.state || undefined, country: a.country, coords: { lat: a.lat, lng: a.lng } } })
 }
 
-const codeOf = (p: PlaceInput) => airportCode(p.name) ?? airportCode(p.location.name)
+const codeOf = (p: PlaceInput | undefined) => (p ? (airportCode(p.name) ?? airportCode(p.location.name)) : undefined)
 
 async function saveFlights(tripId: string, flights: ParsedFlight[], bookingRef?: string, total?: number) {
   const trip = await prisma.trip.findUnique({ where: { id: tripId }, include: { days: { include: dayInclude } } })
@@ -91,29 +93,38 @@ async function saveFlights(tripId: string, flights: ParsedFlight[], bookingRef?:
   const changed = new Map<string, PlaceInput[]>() // dayId → places
   const matched: string[] = []
   const missing: string[] = []
+  const placesOf = (row: (typeof trip.days)[number]) => changed.get(row.id) ?? toDay(row).places.map((p) => placeSchema.parse(p))
+  const byDate = (d: string) => trip.days.find((x) => isoDate(x.date) === d)
   for (const f of flights) {
     const date = f.departure?.slice(0, 10)
-    const row = date ? trip.days.find((d) => isoDate(d.date) === date) : undefined
-    if (!row) {
+    const row = date ? byDate(date) : undefined
+    if (!row || !date) {
       missing.push([f.carrier, f.flightNumber, date].filter(Boolean).join(' '))
       continue
     }
-    const places = changed.get(row.id) ?? toDay(row).places.map((p) => placeSchema.parse(p))
-    const flightsHere = places.map((p, i) => ({ p, i })).filter(({ p, i }) => i > 0 && p.travel?.mode === 'flight')
+    const places = placesOf(row)
+    // flights on the day it leaves, and an overnight flight: the next day's first place, from this day's end
+    type Hop = { dayId: string; list: PlaceInput[]; i: number; from: PlaceInput | undefined }
+    const hops: Hop[] = places.map((p, i) => ({ dayId: row.id, list: places, i, from: places[i - 1] })).filter((h) => h.i > 0 && h.list[h.i].travel?.mode === 'flight')
+    const nextRow = byDate(addDays(date, 1))
+    if (nextRow) {
+      const nextPlaces = placesOf(nextRow)
+      if (nextPlaces[0]?.travel?.mode === 'flight') hops.push({ dayId: nextRow.id, list: nextPlaces, i: 0, from: places[places.length - 1] })
+    }
     const best =
-      flightsHere.find(({ p, i }) => codeOf(places[i - 1]) === f.from && codeOf(p) === f.to) ??
-      flightsHere.find(({ p, i }) => codeOf(places[i - 1]) === f.from || codeOf(p) === f.to) ??
-      flightsHere[0]
+      hops.find((h) => codeOf(h.from) === f.from && codeOf(h.list[h.i]) === f.to) ??
+      hops.find((h) => codeOf(h.from) === f.from || codeOf(h.list[h.i]) === f.to) ??
+      hops[0]
     if (!best) {
       missing.push([f.carrier, f.flightNumber, date].filter(Boolean).join(' '))
       continue
     }
     // the ticket's airports win over a guessed one
-    if (f.from && places[best.i - 1].category === 'airport' && codeOf(places[best.i - 1]) !== f.from) places[best.i - 1] = airportPlace(f.from, places[best.i - 1]) ?? places[best.i - 1]
-    if (f.to && best.p.category === 'airport' && codeOf(best.p) !== f.to) places[best.i] = airportPlace(f.to, best.p) ?? best.p
-    const p = places[best.i]
-    places[best.i] = {
-      ...p,
+    if (f.from && best.from && best.i > 0 && best.from.category === 'airport' && codeOf(best.from) !== f.from) best.list[best.i - 1] = airportPlace(f.from, best.from) ?? best.from
+    const p = best.list[best.i]
+    const to = f.to && p.category === 'airport' && codeOf(p) !== f.to ? (airportPlace(f.to, p) ?? p) : p
+    best.list[best.i] = {
+      ...to,
       travel: {
         ...p.travel!,
         carrier: f.carrier ?? p.travel!.carrier,
@@ -124,7 +135,7 @@ async function saveFlights(tripId: string, flights: ParsedFlight[], bookingRef?:
         ...(share != null ? { cost: share, costSource: undefined } : {}),
       },
     }
-    changed.set(row.id, places)
+    changed.set(best.dayId, best.list)
     matched.push([f.carrier, f.flightNumber, date].filter(Boolean).join(' '))
   }
   if (!changed.size) throw new HttpError(400, `No flight on ${missing.join(', ') || 'those dates'} in this trip — add the flight to the day first`)
@@ -132,7 +143,7 @@ async function saveFlights(tripId: string, flights: ParsedFlight[], bookingRef?:
   for (const [dayId, places] of Array.from(changed.entries())) {
     const row = trip.days.find((d) => d.id === dayId)!
     const stored = new Map(row.places.map((p) => [p.id, { key: p.travelKey, mode: p.travelMode }]))
-    planned.push({ dayId, places: await planTravel(places, { vehicle: trip.vehicle as Vehicle | null, gas: settings, stored }) })
+    planned.push({ dayId, places: await planTravel(places, { vehicle: trip.vehicle as Vehicle | null, gas: settings, stored, before: await previousDayEnd(tripId, row.dayNumber) }) })
   }
   await prisma.$transaction(async (tx) => {
     for (const p of planned) await replaceDayPlaces(tx, p.dayId, p.places)

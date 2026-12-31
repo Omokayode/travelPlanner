@@ -13,6 +13,7 @@ import { addDays, routeForDates, type PhotoCity } from '@/lib/domain/photoTrips'
 import { homeTimeline, ownPhotos, photoPoints, type PhotoSource } from '@/lib/server/photoTrips'
 import { addAttractions } from '@/lib/server/attractions'
 import { dayInclude, dbDate, isoDate, recomputeVisitedCities, replaceDayPlaces, toDay } from '@/lib/server/store'
+import { previousDayEnd } from './overnight'
 import { planTravel } from '@/lib/server/travel'
 import { placeSchema, type PlaceInput } from '@/lib/schemas'
 import type { Vehicle } from '@/lib/types'
@@ -155,6 +156,12 @@ export async function applyPhotoCheck(tripId: string, ids: string[], airports: R
       }
     }
     for (const s of list) {
+      if (s.kind !== 'replace-place') continue
+      const i = indexOf(s.placeId)
+      // the photo town takes the place's spot and keeps how you got there
+      if (i >= 0) places[i] = { ...placeFor(s.city, places[i].visited ?? v, places[i].travel), id: places[i].id, arriveTime: places[i].arriveTime, stayMinutes: places[i].stayMinutes }
+    }
+    for (const s of list) {
       if (s.kind !== 'add-place') continue
       const at = indexOf(s.afterPlaceId)
       const p = placeFor(s.city, v, { mode: 'drive', auto: true })
@@ -167,10 +174,10 @@ export async function applyPhotoCheck(tripId: string, ids: string[], airports: R
       places = s.kind === 'start' ? [...fresh, ...places] : [...places, ...fresh]
       added += fresh.length
     }
-    // the first place of a day has no travel to it
-    if (places[0]?.travel) places[0] = { ...places[0], travel: undefined }
+    // a new first place has no travel to it (an overnight leg into the place that was first stays)
+    if (places[0]?.travel && places[0].id !== day.places[0]?.id) places[0] = { ...places[0], travel: undefined }
     const stored = new Map(row.places.map((p) => [p.id, { key: p.travelKey, mode: p.travelMode }]))
-    planned.push({ dayId, places: await planTravel(places, { vehicle: trip.vehicle as Vehicle | null, gas: settings, stored }) })
+    planned.push({ dayId, places: await planTravel(places, { vehicle: trip.vehicle as Vehicle | null, gas: settings, stored, before: await previousDayEnd(tripId, day.dayNumber) }) })
   }
   await prisma.$transaction(async (tx) => {
     for (const p of planned) await replaceDayPlaces(tx, p.dayId, p.places)

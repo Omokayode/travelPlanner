@@ -164,7 +164,9 @@ export default function TripPage() {
     }
   }
 
-  const firstNoTravel = (places: Place[]) => places.map((p, i) => (i === 0 ? { ...p, travel: undefined } : p))
+  /** A place that becomes a day's first has no travel to it; the first place that stays first keeps
+   *  its overnight leg (travel from where the day before ended). */
+  const firstNoTravel = (places: Place[], was: Place[]) => places.map((p, i) => (i === 0 && p.id !== was[0]?.id ? { ...p, travel: undefined } : p))
   const dayByNumber = (n: number) => tripRef.current?.days.find((d) => d.dayNumber === n)
 
   /** Move a place to another day (at index, or the end). */
@@ -178,8 +180,8 @@ export default function TripPage() {
     const target = [...to.places]
     target.splice(index ?? target.length, 0, moved)
     saveDays([
-      { ...from, places: firstNoTravel(from.places.filter((x) => x.id !== placeId)) },
-      { ...to, places: firstNoTravel(target) },
+      { ...from, places: firstNoTravel(from.places.filter((x) => x.id !== placeId), from.places) },
+      { ...to, places: firstNoTravel(target, to.places) },
     ])
   }
 
@@ -196,7 +198,7 @@ export default function TripPage() {
     const [p] = next.splice(from, 1)
     next.splice(index > from ? index - 1 : index, 0, p)
     if (next.every((x, i) => x.id === day.places[i].id)) return
-    saveDay({ ...day, places: firstNoTravel(next) })
+    saveDay({ ...day, places: firstNoTravel(next, day.places) })
   }
 
   const focusPlace = (id: string, dayNumber?: number) => {

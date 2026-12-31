@@ -86,8 +86,18 @@ export const POST = handler(async (req: NextRequest) => {
       let places: PlaceInput[] = []
       const transit = new Set<string>()
       for (const c of dates[i].cities) {
-        // a new day starts where the last one ended, so the hop between days is drawn and counted
-        if (!places.length && last && last.name !== c.city) places.push({ ...last, id: randomUUID(), travel: undefined, notes: undefined })
+        if (!places.length && last && last.name !== c.city) {
+          // a flight between days (left late, landed after midnight): an overnight leg into the first place
+          const overnight = cityPlace(c, last)
+          if (overnight.travel?.mode === 'flight') {
+            flights++
+            if (c.transit) transit.add(overnight.id)
+            places.push(overnight)
+            continue
+          }
+          // otherwise the day starts where the last one ended, so the hop between days is drawn and counted
+          places.push({ ...last, id: randomUUID(), travel: undefined, notes: undefined })
+        }
         const prev = places[places.length - 1]
         if (prev && prev.name === c.city) continue
         const p = cityPlace(c, prev)
@@ -96,6 +106,7 @@ export const POST = handler(async (req: NextRequest) => {
         places.push(p)
       }
       places = markAirports(places, transit)
+      const dayEnd = last
       // a quiet day (no photos far away) between two photo days: still there, so the stay isn't split
       if (!places.length && last && i < dates.length - 1) places.push({ ...last, id: randomUUID(), travel: undefined, notes: undefined })
       if (places.length) last = places[places.length - 1]
@@ -103,7 +114,7 @@ export const POST = handler(async (req: NextRequest) => {
         id: randomUUID(),
         date: dates[i].date,
         dayNumber: i + 1,
-        places: await planTravel(places, { vehicle: null, gas: settings, stored: new Map() }),
+        places: await planTravel(places, { vehicle: null, gas: settings, stored: new Map(), before: dayEnd?.location.coords ?? null }),
       })
     }
     const id = randomUUID()

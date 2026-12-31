@@ -102,10 +102,13 @@ export const GET = handler(async (req: NextRequest) => {
     let miles = 0
     const legs: { id: string; dayId: string; dayNumber: number; date: string; mode: string; label: string; coords: [number, number][]; from?: string; to?: string }[] = []
     const stops: { id: string; dayId: string; date: string; name: string; type: string; lat: number; lng: number }[] = []
-    for (const d of t.days) {
+    let dayEnd: (typeof t.days)[number]['places'][number] | undefined // the day before's last place (overnight legs)
+    for (const d of [...t.days].sort((a, b) => a.dayNumber - b.dayNumber)) {
       const home = homeOn(d.date)
+      const before = dayEnd
+      if (d.places.length) dayEnd = d.places[d.places.length - 1]
       d.places.forEach((p, j) => {
-        const prev = d.places[j - 1]
+        const prev = j > 0 ? d.places[j - 1] : before
         const c = p.location.coords
         if (prev && p.travel) {
           miles += p.travel.distance || 0

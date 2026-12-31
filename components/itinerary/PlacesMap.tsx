@@ -101,10 +101,12 @@ export default function PlacesMap({ days, lodgings = [], focusDay = null, active
       <Fit days={days} focusDay={focusDay} />
       <Resize />
 
-      {days.flatMap((d) => {
+      {days.flatMap((d, di) => {
         const faded = focusDay != null && d.dayNumber !== focusDay
+        // an overnight leg (travel on the day's first place) starts where the day before ended
+        const before = days.slice(0, di).reverse().find((x) => x.places.length)?.places.slice(-1)[0]
         return d.places.map((p, i) => {
-          const prev = d.places[i - 1]
+          const prev = i > 0 ? d.places[i - 1] : before
           if (!prev || !p.travel) return null
           if (p.travel.mode === 'flight') {
             const a = prev.location.coords

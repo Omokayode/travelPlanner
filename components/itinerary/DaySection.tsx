@@ -5,7 +5,7 @@
 import { forwardRef, useState } from 'react'
 import { v4 as uuidv4 } from 'uuid'
 import { format, parseISO } from 'date-fns'
-import { BedDouble, Camera, CheckCircle2, ChevronDown, Circle, Loader2, StickyNote, CornerDownRight, Navigation } from 'lucide-react'
+import { BedDouble, Camera, CheckCircle2, ChevronDown, Circle, Loader2, StickyNote, CornerDownRight, Navigation, Moon } from 'lucide-react'
 import { appleDirections, googleDirections } from '@/lib/domain/mapLinks'
 import clsx from 'clsx'
 import type { Day, Lodging, Place, Travel } from '@/lib/types'
@@ -46,6 +46,9 @@ interface Props {
   /** drop the dragged place at index in this day */
   onDropAt: (dayNumber: number, index: number) => void
 }
+
+/** Same spot (the day starts where the day before ended): no overnight leg to offer. */
+const sameSpot = (a: Place, b: Place) => haversineMiles(a.location.coords, b.location.coords) < 0.5
 
 /** Open the whole day in Google Maps (stops as waypoints) or Apple Maps (to the last place). */
 function DayNavLinks({ places }: { places: Place[] }) {
@@ -99,7 +102,15 @@ const DaySection = forwardRef<HTMLElement, Props>(function DaySection(
   const showWeather = day.date >= today && day.date <= addDays(today, 14)
   const save = (patch: Partial<Day>) => onSave({ ...day, ...patch })
 
-  const setPlaces = (next: Place[]) => save({ places: next.map((p, i) => (i === 0 ? { ...p, travel: undefined } : p)) })
+  // a place that becomes first has no travel to it; the first place that stays first keeps its overnight leg
+  const setPlaces = (next: Place[]) => save({ places: next.map((p, i) => (i === 0 && p.id !== places[0]?.id ? { ...p, travel: undefined } : p)) })
+  /** overnight leg into the first place: from where the day before ended (a flight when it's far) */
+  const overnightFrom = previousEnd && places[0] && previousEnd.id !== places[0].id && !sameSpot(previousEnd, places[0]) ? previousEnd : undefined
+  const setOvernight = (on: boolean) => {
+    if (!places[0] || !overnightFrom) return
+    const far = haversineMiles(overnightFrom.location.coords, places[0].location.coords) > 300
+    save({ places: places.map((p, i) => (i === 0 ? { ...p, travel: on ? { mode: far ? 'flight' : 'drive', auto: true } : undefined } : p)) })
+  }
   const move = (from: number, to: number) => {
     const next = [...places]
     const [p] = next.splice(from, 1)
@@ -239,6 +250,31 @@ const DaySection = forwardRef<HTMLElement, Props>(function DaySection(
             {places.length > 1 && <span aria-hidden className="absolute left-[13px] top-6 bottom-6 w-0.5 rounded" style={{ background: `${color}55` }} />}
             {places.map((p, i) => (
               <li key={p.id}>
+                {i === 0 && overnightFrom && p.travel && (
+                  <div className="pl-10 pt-1 text-[11px] text-ink-3 flex items-center gap-2">
+                    <Moon className="w-3 h-3" aria-hidden /> Overnight from {overnightFrom.name}
+                    {!readOnly && (
+                      <button type="button" className="underline hover:text-ink-2" onClick={() => setOvernight(false)}>
+                        remove
+                      </button>
+                    )}
+                  </div>
+                )}
+                {i === 0 && overnightFrom && p.travel && (
+                  <TravelRow
+                    from={overnightFrom}
+                    to={p}
+                    pending={saving && p.travel.distance == null}
+                    readOnly={readOnly}
+                    onEdit={() => onEditTravel(overnightFrom, p, day)}
+                    onFindStops={() => onFindStops(overnightFrom, p, day)}
+                  />
+                )}
+                {i === 0 && overnightFrom && !p.travel && !readOnly && (
+                  <button type="button" className="ml-10 mb-1 text-[11px] text-ink-3 hover:text-accent inline-flex items-center gap-1" onClick={() => setOvernight(true)}>
+                    <Moon className="w-3 h-3" aria-hidden /> Arrived overnight from {overnightFrom.name}?
+                  </button>
+                )}
                 {i > 0 && (
                   <TravelRow
                     from={places[i - 1]}
