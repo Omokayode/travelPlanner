@@ -171,11 +171,13 @@ export interface PhotoCity {
  * become the city around them, places with no listed city nearby (US 25,000+, elsewhere 15,000+) are dropped. Airports and
  * attractions stay as they are. One entry per city, where you first were, photos added up.
  */
-export function toMajorCities(cities: PhotoCity[]): PhotoCity[] {
+export function toMajorCities(cities: PhotoCity[], keep?: ReadonlySet<string>): PhotoCity[] {
   const out: PhotoCity[] = []
   for (const c of cities) {
-    if (c.airport || c.attraction) {
-      out.push(c)
+    if (c.airport || c.attraction || keep?.has(c.label.toLowerCase())) {
+      // a town you stayed in (stayTowns) keeps its own name
+      if (!out.some((x) => x.label === c.label)) out.push(c)
+      else out.find((x) => x.label === c.label)!.photos += c.photos
       continue
     }
     const m = majorCity(c)
@@ -190,6 +192,32 @@ export function toMajorCities(cities: PhotoCity[]): PhotoCity[] {
       out.push({ city: m.name, state: m.state, country: m.country, label, lat: m.lat, lng: m.lng, photos: c.photos, sampleAssetId: c.sampleAssetId, first: c.first, last: c.last, major: true, photoAt: { lat: c.lat, lng: c.lng } })
     }
   }
+  return out
+}
+
+/** A town with photos on this many days of a trip is where you stayed (stayTowns). */
+export const STAY_DAYS = 3
+/** …and keeps its own name when the city it would be named after is farther than this (miles). */
+export const STAY_OWN_NAME_MILES = 5
+
+/**
+ * Towns you stayed in (photos on STAY_DAYS days or more) that toMajorCities would rename after a
+ * bigger city more than STAY_OWN_NAME_MILES away — a camp, a small town — as lower-case labels.
+ * Only used where towns are small (homes outside the large countries).
+ */
+export function stayTowns(dayCities: PhotoCity[][]): Set<string> {
+  const days = new Map<string, { n: number; c: PhotoCity }>()
+  for (const cities of dayCities) for (const c of cities) {
+    if (c.airport || c.attraction) continue
+    const k = c.label.toLowerCase()
+    days.set(k, { n: (days.get(k)?.n ?? 0) + 1, c })
+  }
+  const out = new Set<string>()
+  days.forEach(({ n, c }, k) => {
+    if (n < STAY_DAYS) return
+    const m = majorCity(c)
+    if (m && haversineMiles(m, c) > STAY_OWN_NAME_MILES && m.name.toLowerCase() !== c.city.toLowerCase()) out.add(k)
+  })
   return out
 }
 
@@ -508,8 +536,11 @@ export function routeForDates(points: PhotoPoint[], homes: Homes, start: string,
     .map(({ p, home }) => ({ p, miles: haversineMiles(home.coords, p), limit: dayMiles * scaleFor(home) }))
     .filter((x) => x.miles > x.limit)
   if (!inDays.length) return null
-  const days: PhotoRunDay[] = []
-  for (let d = start; d <= end; d = addDays(d, 1)) days.push({ date: d, cities: toMajorCities(citiesOfDay(inDays.filter((x) => x.p.date === d).map((x) => x.p))) })
+  const raw: { date: string; cities: PhotoCity[] }[] = []
+  for (let d = start; d <= end; d = addDays(d, 1)) raw.push({ date: d, cities: citiesOfDay(inDays.filter((x) => x.p.date === d).map((x) => x.p)) })
+  // where towns are small, a town you stayed in keeps its name (not the bigger city nearby)
+  const keep = homeAt(homes, start).compact ? stayTowns(raw.map((r) => r.cities)) : undefined
+  const days: PhotoRunDay[] = raw.map((r) => ({ date: r.date, cities: toMajorCities(r.cities, keep) }))
   const ordered = inDays.map((x) => x.p).sort((a, b) => a.time.localeCompare(b.time))
   // the home when the trip started / ended (they differ when you moved during it)
   const homeStart = homeAt(homes, ordered[0].date)
@@ -551,6 +582,25 @@ export function routeForDates(points: PhotoPoint[], homes: Homes, start: string,
   }
 }
 
+/** Quiet days (no far-away photos) inside one trip, at most, when nothing shows you went home. */
+export const AWAY_GAP_DAYS = 7
+/** …and the photos either side of the gap are this close to each other (miles, before scaling). */
+export const AWAY_SAME_AREA_MILES = 100
+
+/**
+ * Still away during quiet days from `a` to `b` (a long stay with days without photos): the gap is at
+ * most AWAY_GAP_DAYS, no photo in between was taken near home, and the last far photo before and the
+ * first after are in the same area.
+ */
+function stayedAway(points: PhotoPoint[], far: PhotoPoint[], homes: Homes, a: string, b: string, minMiles: number): boolean {
+  if (daysBetween(a, b) > AWAY_GAP_DAYS + 1) return false
+  const wentHome = points.some((p) => p.date > a && p.date < b && haversineMiles(homeAt(homes, p.date).coords, p) <= minMiles * scaleFor(homeAt(homes, p.date)))
+  if (wentHome) return false
+  const before = far.filter((p) => p.date === a).sort((x, y) => x.time.localeCompare(y.time)).pop()
+  const after = far.filter((p) => p.date === b).sort((x, y) => x.time.localeCompare(y.time))[0]
+  return !!before && !!after && haversineMiles(before, after) <= AWAY_SAME_AREA_MILES * scaleFor(homeAt(homes, a))
+}
+
 export function findRuns(points: PhotoPoint[], homes: Homes | null, existing: { start: string; end: string }[], opts: RunOptions = {}): PhotoRun[] {
   if (!homes) return []
   const minMiles = opts.minMiles ?? 200
@@ -563,7 +613,7 @@ export function findRuns(points: PhotoPoint[], homes: Homes | null, existing: { 
   const groups: string[][] = []
   for (const d of dates) {
     const g = groups[groups.length - 1]
-    if (g && daysBetween(g[g.length - 1], d) <= maxGap + 1) g.push(d)
+    if (g && (daysBetween(g[g.length - 1], d) <= maxGap + 1 || stayedAway(points, far, homes, g[g.length - 1], d, minMiles))) g.push(d)
     else groups.push([d])
   }
   const overlaps = (s: string, e: string) => existing.some((t) => s <= t.end && e >= t.start)

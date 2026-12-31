@@ -9,7 +9,7 @@ import { Home, Plus, Trash2, Sparkles, Loader2 } from 'lucide-react'
 import LocationSearch from '@/components/LocationSearch'
 import { streamApi, reportError } from '@/lib/client'
 import type { GeoLocation } from '@/lib/types'
-import type { HomeEntry } from '@/lib/domain/homes'
+import { NEW_HOME_LABEL, type HomeEntry } from '@/lib/domain/homes'
 
 interface Props {
   homes: HomeEntry[]
@@ -42,7 +42,7 @@ export default function HomesSettings({ homes, immich, onSave }: Props) {
     // the new one becomes the earliest (no date); the one that was earliest gets a "moved here" month to fill in
     const oldest = homes[0]
     const today = new Date().toISOString().slice(0, 7)
-    save([{ label: 'New home', coords: null, since: null }, ...(oldest ? [{ ...oldest, since: oldest.since ?? `${today}-01` }] : []), ...homes.slice(1)])
+    save([{ label: NEW_HOME_LABEL, coords: null, since: null }, ...(oldest ? [{ ...oldest, since: oldest.since ?? `${today}-01` }] : []), ...homes.slice(1)])
   }
 
   const suggest = async () => {
@@ -82,10 +82,11 @@ export default function HomesSettings({ homes, immich, onSave }: Props) {
                 )}
               </div>
               <LocationSearch
-                value={h.label && h.label !== 'New home' ? { id: h.label, name: h.label, coords: h.coords ?? { lat: 0, lng: 0 } } : null}
+                value={h.label && h.label !== NEW_HOME_LABEL ? { id: h.label, name: h.label, coords: h.coords ?? { lat: 0, lng: 0 } } : null}
                 placeholder="City — e.g. Denver, Colorado"
                 onChange={(loc) => loc && update(i, { label: labelOf(loc), coords: loc.coords })}
               />
+              {h.label === NEW_HOME_LABEL && <p className="text-xs text-warn">Pick the city, or remove this line — it isn’t used until then.</p>}
               {!(earliest && !h.since) && (
                 <label className="flex items-center gap-2 text-xs text-ink-2">
                   Moved here in
@@ -119,7 +120,7 @@ export default function HomesSettings({ homes, immich, onSave }: Props) {
 
       <div className="flex flex-wrap gap-2">
         {!list.length ? (
-          <button type="button" className="tp-btn-ghost border border-line text-sm" onClick={() => save([{ label: 'New home', coords: null, since: null }])}>
+          <button type="button" className="tp-btn-ghost border border-line text-sm" onClick={() => save([{ label: NEW_HOME_LABEL, coords: null, since: null }])}>
             <Plus className="w-4 h-4" /> Add your home
           </button>
         ) : (

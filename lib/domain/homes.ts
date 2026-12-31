@@ -4,6 +4,9 @@
 // Someone who never moved has one home — exactly the old single Home city.
 import type { Coordinates } from '@/lib/types'
 
+/** Label of a home line added in Settings and not filled in yet: never looked up, never used. */
+export const NEW_HOME_LABEL = 'New home'
+
 export interface HomeEntry {
   /** "City, State" (or "City, Region"), as typed/picked */
   label: string

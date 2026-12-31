@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cameraCounts, cameraName, citiesOfDay, dropInFlight, findRuns, hopMode, monthCameraPhotos, photoDay, suggestForTrip, type PhotoPoint } from './photoTrips'
+import { cameraCounts, cameraName, citiesOfDay, dropInFlight, findRuns, hopMode, monthCameraPhotos, photoDay, stayTowns, suggestForTrip, toMajorCities, type PhotoPoint } from './photoTrips'
 
 const HOME = { label: 'Homeville, Wisconsin', coords: { lat: 43.04, lng: -87.91 } } // a Midwest city
 const FAY = { lat: 36.06, lng: -94.16, city: 'Fayetteville', state: 'Arkansas', country: 'United States' }
@@ -27,6 +27,7 @@ describe('findRuns', () => {
     pt('2026-03-01', '08:00', NEAR), // at home: ignored
     pt('2026-03-02', '12:00', FAY),
     pt('2026-03-04', '12:00', DAL), // 1 quiet day (3rd) in between: same trip
+    pt('2026-03-07', '12:00', NEAR), // back home in between (1.14.1: without it, a stay away)
     pt('2026-03-10', '12:00', DAL), // 6 days later: a second trip
     pt('2026-04-01', '12:00', FAY), // overlaps an existing trip
   ]
@@ -46,9 +47,28 @@ describe('findRuns', () => {
     // come from the photos, a flat distance only beyond 900 miles)
     expect(runs[1].days[0].cities.map((c) => c.city)).toEqual(['Homeville', 'Dallas', 'Homeville'])
   })
+  it('a long stay with quiet days and no photo at home stays one trip (1.14.1)', () => {
+    const stay = [pt('2026-03-02', '12:00', DAL), pt('2026-03-03', '12:00', DAL), pt('2026-03-08', '12:00', DAL)]
+    expect(findRuns(stay, HOME, []).map((r) => [r.start, r.end])).toEqual([['2026-03-02', '2026-03-08']])
+    // …but not past a week, nor between two different places
+    expect(findRuns([pt('2026-03-02', '12:00', DAL), pt('2026-03-12', '12:00', DAL)], HOME, []).length).toBe(2)
+    expect(findRuns([pt('2026-03-02', '12:00', FAY), pt('2026-03-06', '12:00', { lat: 29.42, lng: -98.49, city: 'San Antonio', state: 'Texas', country: 'United States' })], HOME, []).length).toBe(2)
+  })
   it('nothing near home, and nothing without a home', () => {
     expect(findRuns([pt('2026-05-01', '10:00', NEAR)], HOME, [])).toEqual([])
     expect(findRuns(pts, null, [])).toEqual([])
+  })
+})
+
+describe('stayTowns (1.14.1)', () => {
+  const town = (n: number) => ({ city: 'Ejisu', state: 'Ashanti', country: 'Ghana', label: 'Ejisu, Ashanti', lat: 6.72, lng: -1.47, photos: n, sampleAssetId: 'a' })
+  it('a town with photos on 3+ days keeps its name instead of the big city 10 miles away', () => {
+    expect(Array.from(stayTowns([[town(5)], [town(2)], [town(1)]]))).toEqual(['ejisu, ashanti'])
+    expect(toMajorCities([town(5)], stayTowns([[town(5)], [town(2)], [town(1)]])).map((c) => c.city)).toEqual(['Ejisu'])
+  })
+  it('two days are a visit: named after the city as before', () => {
+    expect(stayTowns([[town(5)], [town(2)]]).size).toBe(0)
+    expect(toMajorCities([town(5)]).map((c) => c.city)).toEqual(['Kumasi'])
   })
 })
 
