@@ -13,7 +13,7 @@ lodging, a packing list, a budget with expenses, weather and photos from Immich.
   with a Google key); lodging with hotel suggestions,
   packing list, budget and expenses with receipt photos, a trip log (fuel stops, MPG, who paid); weather; photos from Immich.
 - Dashboard with cover photos and trip status; a **world map** of every trip (`/map`) with places
-  visited, states and countries; a day-by-day **timeline**.
+  visited (homes and places from your photo library count too), states, countries and parks; a day-by-day **timeline**.
 - **Light and dark** themes (follows the device, or Settings → Appearance).
 - Works on a phone: bottom tab bar, and a **quick add** button during a trip (expense, note, or
   "I'm here" stop from the phone's location).

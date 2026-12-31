@@ -36,6 +36,12 @@ export interface MapPlace {
   /** days spent there */
   days: number
   trips: { id: string; name: string }[]
+  /** a place you've lived */
+  home?: boolean
+  /** only from your photo library (no trip) */
+  source?: 'photos'
+  first?: string
+  last?: string
 }
 export interface MapSight {
   name: string
@@ -51,6 +57,8 @@ export interface MapPark {
   lat: number
   lng: number
   trips: { id: string; name: string }[]
+  source?: 'photos'
+  first?: string
 }
 export interface Layers {
   places: boolean
@@ -58,6 +66,8 @@ export interface Layers {
   lodgings: boolean
   parks: boolean
   sights: boolean
+  /** route lines and flight arcs */
+  routes: boolean
 }
 
 const fmtDate = (d: string) => format(parseISO(d), 'EEE, MMM d, yyyy')
@@ -80,7 +90,12 @@ function CityLayer({ places, show }: { places: MapPlace[]; show: boolean }) {
       const m = L.marker([p.lat, p.lng], { icon: cityIcon({ name: p.name, count: p.visits, size: Math.min(16, 9 + p.visits), labelled: top.has(p) || map.getZoom() >= LABEL_ZOOM }), title: p.name, riseOnHover: true })
       m.bindPopup(
         `<div style="min-width:160px"><strong>${esc(p.name)}</strong>${p.state ? `, ${esc(p.state)}` : ''}<br>` +
-          `<span style="opacity:.7">${p.visits} visit${p.visits === 1 ? '' : 's'} · ${p.days} day${p.days === 1 ? '' : 's'}</span><br>` +
+          (p.home ? '<span>🏠 lived here</span><br>' : '') +
+          (p.source === 'photos'
+            ? `<span style="opacity:.7">📷 from your photos · ${p.days} day${p.days === 1 ? '' : 's'}</span><br>`
+            : p.visits
+              ? `<span style="opacity:.7">${p.visits} visit${p.visits === 1 ? '' : 's'} · ${p.days} day${p.days === 1 ? '' : 's'}</span><br>`
+              : '') +
           p.trips.map((t) => `<a href="/trips/${encodeURIComponent(t.id)}" style="color:#10b981">${esc(t.name)}</a>`).join('<br>') +
           '</div>',
       )
@@ -212,7 +227,7 @@ function BadgeLayer({ parks, sights, layers }: { parks: MapPark[]; sights: MapSi
     if (layers.parks)
       for (const p of parks) {
         const m = L.marker([p.lat, p.lng], { icon: badgeIcon(p.kind === 'park' ? '🌲' : '🏛️', { color: p.kind === 'park' ? '#15803d' : '#a16207' }), title: p.name, zIndexOffset: 200 })
-        m.bindPopup(`<strong>${esc(p.name)}</strong><br><span style="opacity:.7">${p.kind === 'park' ? 'National Park' : 'National Park Service site'}</span><br>${tripLinks(p.trips)}`)
+        m.bindPopup(`<strong>${esc(p.name)}</strong><br><span style="opacity:.7">${p.kind === 'park' ? 'National Park' : 'National Park Service site'}${p.source === 'photos' ? ' · 📷 from your photos' : ''}</span><br>${tripLinks(p.trips)}`)
         group.addLayer(m)
       }
     if (layers.sights)
@@ -254,7 +269,7 @@ export default function WorldMap({
       <MapTiles />
       <ZoomControl position="bottomright" />
       <FitAll bounds={bounds} />
-      {trips.flatMap((t) =>
+      {layers.routes !== false && trips.flatMap((t) =>
         t.legs.filter((l) => l.mode !== 'flight').map((l) => (
           <Polyline
             key={l.id}
@@ -271,7 +286,7 @@ export default function WorldMap({
           </Polyline>
         )),
       )}
-      <Flights trips={trips} />
+      {layers.routes !== false && <Flights trips={trips} />}
       <CityLayer places={places} show={layers.places} />
       <BadgeLayer parks={parks} sights={sights} layers={layers} />
       <FlyTo focus={focus} />

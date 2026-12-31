@@ -14,6 +14,9 @@ export interface DayTotals {
   /** travel costs (fuel + tolls, or tickets) + money spent at the places */
   cost: number
   places: number
+  /** miles by car (drive legs) and by plane */
+  drivenMiles: number
+  flownMiles: number
 }
 
 /** Totals of a day, from how you get to each place. */
@@ -26,6 +29,8 @@ export function dayTotals(day: Partial<Day>): DayTotals {
     tollCost: sum(places, (p) => p.travel?.tollCost),
     cost: sum(places, (p) => p.travel?.cost) + sum(places, (p) => p.cost),
     places: places.length,
+    drivenMiles: sum(places, (p) => (p.travel?.mode === 'drive' ? p.travel.distance : 0)),
+    flownMiles: sum(places, (p) => (p.travel?.mode === 'flight' ? p.travel.distance : 0)),
   }
 }
 
@@ -42,6 +47,8 @@ export function tripStats(trip: Pick<Trip, 'days' | 'visitedCities'>): TripStats
     daysCompleted: days.filter((d) => d.visited).length,
     totalDays: days.length,
     stopsCount: sum(t, (x) => x.places),
+    drivenMiles: Math.round(sum(t, (x) => x.drivenMiles)),
+    flownMiles: Math.round(sum(t, (x) => x.flownMiles)),
   }
 }
 

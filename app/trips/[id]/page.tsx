@@ -33,7 +33,7 @@ import type { Day, Lodging, Place, Travel, Trip } from '@/lib/types'
 import { lodgingForDate, tripStats } from '@/lib/domain/trip'
 import { todayLocal } from '@/lib/domain/dates'
 import { cityName } from '@/lib/domain/cities'
-import { dayHeading, dayWhere } from '@/lib/domain/dayLabel'
+import { foldQuietDays, quietRange, dayHeading, dayWhere } from '@/lib/domain/dayLabel'
 import { dayColor } from '@/lib/dayColors'
 import { formatMiles } from '@/lib/format'
 import { api, reportError, toast } from '@/lib/client'
@@ -91,11 +91,40 @@ export default function TripPage() {
     load()
   }, [load])
 
+  // quiet days (nothing in them yet) fold into one row; open runs are remembered per trip (key = first day number)
+  const QUIET_KEY = `tp-quiet-open-${tripId}`
+  const [openQuiet, setOpenQuiet] = useState<Set<number>>(new Set())
+  useEffect(() => {
+    try {
+      setOpenQuiet(new Set(JSON.parse(localStorage.getItem(QUIET_KEY) || '[]') as number[]))
+    } catch {
+      /* none remembered */
+    }
+  }, [QUIET_KEY])
+  const toggleQuiet = (first: number, open?: boolean) =>
+    setOpenQuiet((prev) => {
+      const next = new Set(prev)
+      if (open ?? !next.has(first)) next.add(first)
+      else next.delete(first)
+      try {
+        localStorage.setItem(QUIET_KEY, JSON.stringify(Array.from(next)))
+      } catch {
+        /* private mode */
+      }
+      return next
+    })
+  /** open the folded run a day is in (jumping to it) */
+  const revealDay = (n: number) => {
+    const run = foldQuietDays(tripRef.current?.days ?? []).find((r) => r.kind === 'quiet' && r.days.some((d) => d.dayNumber === n))
+    if (run && run.kind === 'quiet') toggleQuiet(run.days[0].dayNumber, true)
+  }
+
   // jump to #day-N (old day links redirect here)
   useEffect(() => {
     if (!trip) return
     const m = /^#day-(\d+)$/.exec(window.location.hash)
-    if (m) setTimeout(() => document.getElementById(`day-${m[1]}`)?.scrollIntoView({ block: 'start' }), 50)
+    if (m) revealDay(Number(m[1]))
+    if (m) setTimeout(() => document.getElementById(`day-${m[1]}`)?.scrollIntoView({ block: 'start' }), 80)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, after the first load
   }, [!!trip])
 
@@ -286,7 +315,17 @@ export default function TripPage() {
                 </button>
                 {v.key === 'itinerary' && view === 'itinerary' && (
                   <ul className="mt-1 mb-2 space-y-0.5">
-                    {days.map((d) => (
+                    {foldQuietDays(days).flatMap((r) => r.kind === 'quiet' && !openQuiet.has(r.days[0].dayNumber)
+                      ? [(
+                        <li key={`q-${r.days[0].id}`}>
+                          <button type="button" onClick={() => toggleQuiet(r.days[0].dayNumber, true)}
+                            className="w-full text-left block px-3 py-1.5 rounded-lg border-l-2 border-transparent text-ink-4 hover:text-ink">
+                            <span className="font-medium">{quietRange(r.days)}</span>
+                            <span className="block text-xs">{r.days.length} quiet days ▸</span>
+                          </button>
+                        </li>
+                      )]
+                      : (r.kind === 'quiet' ? r.days : [r.day]).map((d) => (
                       <li key={d.id}>
                         <a href={`#day-${d.dayNumber}`}
                           className={clsx('block px-3 py-1.5 rounded-lg border-l-2', activeDay === d.dayNumber ? 'bg-ink/5 text-ink' : 'text-ink-3 hover:text-ink border-transparent')}
@@ -295,7 +334,7 @@ export default function TripPage() {
                           <span className="block text-xs truncate">{dayWhere(d) || '—'}</span>
                         </a>
                       </li>
-                    ))}
+                    )))}
                   </ul>
                 )}
               </div>
@@ -379,7 +418,8 @@ export default function TripPage() {
               {/* overview */}
               <div className="flex flex-wrap gap-2 mb-2">
                 {[
-                  { icon: Route, text: stats.totalMiles ? formatMiles(stats.totalMiles) : null },
+                  { icon: Route, text: stats.drivenMiles ? `${formatMiles(stats.drivenMiles)} driven` : null },
+                  { icon: Plane, text: stats.flownMiles ? `${formatMiles(stats.flownMiles)} flown` : null },
                   { icon: Car, text: stats.totalDrivingHours ? `${stats.totalDrivingHours}h on the move` : null },
                   { icon: Receipt, text: stats.totalFuelCost ? `$${Math.round(stats.totalFuelCost + stats.totalTollCost)} fuel & tolls` : null },
                   { icon: MapPin, text: `${stats.citiesCount} ${stats.citiesCount === 1 ? 'city' : 'cities'} visited` },
@@ -402,7 +442,27 @@ export default function TripPage() {
                 </p>
               )}
 
-              {days.map((d, i) => (
+              {foldQuietDays(days).map((r) => {
+                if (r.kind === 'quiet' && !openQuiet.has(r.days[0].dayNumber))
+                  return (
+                    <div key={`q-${r.days[0].id}`} className="relative my-3">
+                      {r.days.map((d) => <span key={d.id} id={`day-${d.dayNumber}`} className="absolute -top-20" aria-hidden />)}
+                      <button type="button" onClick={() => toggleQuiet(r.days[0].dayNumber, true)}
+                        className="w-full flex items-center justify-between gap-2 px-4 py-2.5 rounded-xl border border-dashed border-line text-sm text-ink-3 hover:text-ink hover:border-ink/30">
+                        <span><span className="font-medium text-ink-2">{quietRange(r.days)}</span> · {r.days.length} quiet days</span>
+                        <span className="text-xs">Show ▸</span>
+                      </button>
+                    </div>
+                  )
+                const list = r.kind === 'quiet' ? r.days : [r.day]
+                return (
+                  <div key={`r-${list[0].id}`}>
+                    {r.kind === 'quiet' && (
+                      <button type="button" onClick={() => toggleQuiet(r.days[0].dayNumber, false)} className="text-xs text-ink-4 hover:text-ink mb-1">
+                        Fold {r.days.length} quiet days ▴
+                      </button>
+                    )}
+                    {list.map((d) => { const i = days.indexOf(d); return (
                 <DaySection
                   key={d.id}
                   ref={(el) => {
@@ -426,7 +486,10 @@ export default function TripPage() {
                   setDrag={setDrag}
                   onDropAt={onDropAt}
                 />
-              ))}
+                    )})}
+                  </div>
+                )
+              })}
             </>
           )}
 

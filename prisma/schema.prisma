@@ -96,6 +96,10 @@ model AppSettings {
   photoAlbum      String?
   /// which photos are yours: [{kind: album|camera, name, from, to}] (lib/domain/photoRules.ts); null = photoAlbum from the day it really begins
   photoRules      Json?
+  /// places from the photo library (PhotoPlace) are scanned up to this day (YYYY-MM-DD); null = never
+  photoPlacesScannedTo String?
+  /// countries whose states count in "states" (Where I've been, dashboard); null = ["United States"]
+  stateCountries  Json?
   /// default flight ticket {base, perMile} in dollars (lib/domain/fares.ts); null = built-in
   flightFare      Json?
   updatedAt       DateTime @updatedAt
@@ -378,4 +382,24 @@ model Expense {
 
   @@index([tripId])
   @@index([dayId])
+}
+
+/// A city or National Park Service site from the photo library (app-run scan, lib/server/photoPlaces.ts):
+/// aggregates only — no photo ids. key "city:<name>|<state>|<country>" or "park:<NPS code>".
+model PhotoPlace {
+  key       String   @id
+  /// city | park
+  kind      String
+  name      String
+  state     String?
+  country   String?
+  lat       Float
+  lng       Float
+  /// park | monument (kind park)
+  parkKind  String?
+  /// days with 3+ of your photos there
+  days      Int
+  photos    Int
+  firstDate DateTime @db.Date
+  lastDate  DateTime @db.Date
 }
