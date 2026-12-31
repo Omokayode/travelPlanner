@@ -1,7 +1,8 @@
 'use client'
 
 // components/PhotoTripFinder.tsx — "Find trips in my photos": pick a date range (≤ 12 months), the app
-// reads only those photos in Immich and lists stretches of days more than 200 miles from home that
+// reads only those photos in Immich and lists stretches of days more than 200 miles from home (or nights
+// spent more than 50 miles away) that
 // aren't trips yet, with where each started and ended. Only your own photos count: your "Captured by
 // Me" album (Settings → Immich Photos); before it begins, the phone that took the most photos each
 // month. Rename, tick, Create. Nothing is saved before Create.
@@ -136,7 +137,7 @@ export default function PhotoTripFinder({ onCreated }: { onCreated: () => void }
       <Dialog open={open} onClose={() => busy !== 'create' && setOpen(false)} title="Find trips in my photos" size="lg" icon={<Images className="w-5 h-5 text-accent" />}>
         <div className="space-y-4">
           <p className="text-sm text-ink-3">
-            Only photos from these dates are read. Days with photos more than 200 miles from home that aren’t part of a trip yet show up below; nothing is
+            Only photos from these dates are read. Days with photos more than 200 miles from home, and nights you spent more than 50 miles away, that aren’t part of a trip yet show up below; nothing is
             saved until you create them.
           </p>
           <div className="grid grid-cols-2 sm:grid-cols-[1fr_1fr_auto] gap-2 items-end">

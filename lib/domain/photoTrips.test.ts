@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cameraCounts, cameraName, citiesOfDay, dropInFlight, findRuns, hopMode, monthCameraPhotos, photoDay, stayTowns, suggestForTrip, toMajorCities, type PhotoPoint } from './photoTrips'
+import { cameraCounts, cameraName, citiesOfDay, dropInFlight, findRuns, hopMode, monthCameraPhotos, nightsAway, photoDay, stayTowns, suggestForTrip, toMajorCities, type PhotoPoint } from './photoTrips'
 
 const HOME = { label: 'Homeville, Wisconsin', coords: { lat: 43.04, lng: -87.91 } } // a Midwest city
 const FAY = { lat: 36.06, lng: -94.16, city: 'Fayetteville', state: 'Arkansas', country: 'United States' }
@@ -53,6 +53,15 @@ describe('findRuns', () => {
     // …but not past a week, nor between two different places
     expect(findRuns([pt('2026-03-02', '12:00', DAL), pt('2026-03-12', '12:00', DAL)], HOME, []).length).toBe(2)
     expect(findRuns([pt('2026-03-02', '12:00', FAY), pt('2026-03-06', '12:00', { lat: 29.42, lng: -98.49, city: 'San Antonio', state: 'Texas', country: 'United States' })], HOME, []).length).toBe(2)
+  })
+  it('a night away 100 miles out is a trip; a day trip is not (1.15.1)', () => {
+    const LAKE = { lat: 41.7, lng: -86.9, city: 'Michigan City', state: 'Indiana', country: 'United States' } // ~105 mi
+    const night = [pt('2026-08-07', '20:00', LAKE), pt('2026-08-08', '09:00', LAKE), pt('2026-08-08', '15:00', LAKE)]
+    expect(Array.from(nightsAway(night, HOME)).sort()).toEqual(['2026-08-07', '2026-08-08'])
+    const runs = findRuns(night, HOME, [])
+    expect(runs.map((r) => [r.start, r.end, r.name])).toEqual([['2026-08-07', '2026-08-08', 'Michigan City trip']])
+    // back home for the night (next morning's photo at home): no trip
+    expect(findRuns([pt('2026-08-07', '15:00', LAKE), pt('2026-08-08', '09:00', NEAR)], HOME, [])).toEqual([])
   })
   it('nothing near home, and nothing without a home', () => {
     expect(findRuns([pt('2026-05-01', '10:00', NEAR)], HOME, [])).toEqual([])
