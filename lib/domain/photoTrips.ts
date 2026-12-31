@@ -2,9 +2,9 @@
 // into trip suggestions. Pure functions; the Immich calls live in lib/server/photoTrips.ts.
 //
 // - photoDay:    the trip day of a photo (before 4 am counts as the night before).
-// - whose photos: the server keeps only photos in your "Captured by Me" album (lib/server/photoTrips);
-//                before that album begins, monthCameraPhotos: the camera that took the most photos
-//                each month (the month before/after too, for a phone change). No camera → never.
+// - whose photos: Settings → Your photos (lib/domain/photoRules: albums and phones by date); days no
+//                rule covers use monthCameraPhotos: the camera that took the most photos each month
+//                (the month before/after too, for a phone change). No camera → never.
 // - citiesOfDay: the cities in one day's photos, in the order you reached them.
 // - dropInFlight: photos taken on a plane (> 150 mph to or from the next photo) are left out.
 // - findRuns:    stretches of days with photos far from home (default 200 miles), a quiet day
@@ -69,7 +69,7 @@ export interface CameraCount {
 }
 
 /** Cameras in the photos, most photos first (photos without a camera are not counted). */
-export function cameraCounts(points: PhotoPoint[]): CameraCount[] {
+export function cameraCounts(points: { camera?: string }[]): CameraCount[] {
   const n = new Map<string, number>()
   for (const p of points) if (p.camera) n.set(p.camera, (n.get(p.camera) ?? 0) + 1)
   return Array.from(n.entries())
@@ -90,8 +90,8 @@ const shiftMonth = (ym: string, n: number) => {
  * month after (the month you change phones has both). Photos without a camera never count. Photos
  * others share with you rarely outnumber your own over a month.
  */
-export function monthCameraPhotos(points: PhotoPoint[]): PhotoPoint[] {
-  const byMonth = new Map<string, PhotoPoint[]>()
+export function monthCameraPhotos<T extends { date: string; camera?: string }>(points: T[]): T[] {
+  const byMonth = new Map<string, T[]>()
   for (const p of points) if (p.camera) byMonth.set(monthOf(p.date), [...(byMonth.get(monthOf(p.date)) ?? []), p])
   const top = new Map<string, string>()
   byMonth.forEach((pts, m) => top.set(m, cameraCounts(pts)[0].camera))

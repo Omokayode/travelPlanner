@@ -31,9 +31,9 @@ interface End {
   photoCity?: string
 }
 interface Source {
-  album: string | null
-  albumFrom: string | null
-  missingAlbum?: string
+  /** the rules in words (Settings → Your photos) */
+  text: string
+  missingAlbums: string[]
   phoneRule: boolean
 }
 interface Run {
@@ -159,11 +159,8 @@ export default function PhotoTripFinder({ onCreated }: { onCreated: () => void }
             <div className="space-y-2">
               {source && (
                 <p className="text-xs text-ink-3" role="note">
-                  {source.album
-                    ? `Your photos: the “${source.album}” album${source.phoneRule && source.albumFrom ? `; before ${fmt(source.albumFrom)}, the phone that took the most photos each month` : ''}.`
-                    : source.missingAlbum
-                      ? `No “${source.missingAlbum}” album in Immich — using the phone that took the most photos each month (change the album in Settings → Immich Photos).`
-                      : 'Your photos: the phone that took the most photos each month.'}{' '}
+                  {source.text}
+                  {source.missingAlbums.length > 0 && ` No “${source.missingAlbums.join('”, “')}” album in Immich (Settings → Your photos).`}{' '}
                   Photos shared with you and screenshots don’t count.
                 </p>
               )}

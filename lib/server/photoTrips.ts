@@ -6,6 +6,17 @@ import prisma from '@/lib/db'
 import { immichFetch, type ImmichConfig } from '@/lib/immich'
 import { searchPlaces } from '@/lib/osm'
 import { addDays, cameraName, monthCameraPhotos, photoDay, type PhotoPoint } from '@/lib/domain/photoTrips'
+import {
+  albumCompleteFrom,
+  albumsNeeded,
+  defaultRules,
+  DEFAULT_PHOTO_ALBUM,
+  normalizeRules,
+  rulesText,
+  splitByRules,
+  type OwnablePhoto,
+  type PhotoRule,
+} from '@/lib/domain/photoRules'
 import { currentHome, homeLine, homesFrom, type HomeAt, type HomeEntry } from '@/lib/domain/homes'
 import { majorCity } from '@/lib/domain/majorPlaces'
 import type { Coordinates } from '@/lib/types'
@@ -98,78 +109,159 @@ export async function homePosition(): Promise<{ label: string; coords: Coordinat
   return h?.coords ? { label: h.label, coords: h.coords } : null
 }
 
-/** The album whose photos are yours (Settings → Immich Photos); iOS keeps it to photos your own devices took. */
-export const DEFAULT_PHOTO_ALBUM = 'Captured by Me'
-
-/** Album name from Settings: unset → "Captured by Me"; empty → no album (phone rule only). */
-export async function photoAlbumName(): Promise<string | null> {
-  const s = await prisma.appSettings.findUnique({ where: { id: 'singleton' }, select: { photoAlbum: true } }).catch(() => null)
-  const v = s?.photoAlbum
-  return v == null ? DEFAULT_PHOTO_ALBUM : v.trim() || null
+/** Album name from the older single setting: unset → "Captured by Me"; empty → no album. */
+function legacyAlbumName(saved: string | null | undefined): string | null {
+  return saved == null ? DEFAULT_PHOTO_ALBUM : saved.trim() || null
 }
 
 interface AlbumRow {
   id: string
   albumName: string
-  startDate?: string | null
 }
 
-/** Every album with that name (Immich's phone sync can make several copies) and the earliest photo in them. */
-async function findAlbum(cfg: ImmichConfig, name: string): Promise<{ ids: string[]; from: string | null } | null> {
+/** Every album by lower-case name → ids (Immich's phone sync can make several albums with one name). */
+async function albumIndex(cfg: ImmichConfig): Promise<Map<string, string[]>> {
   const res = await immichFetch(cfg, '/albums')
-  const rows = ((await res.json()) as AlbumRow[]).filter((a) => a.albumName?.trim().toLowerCase() === name.trim().toLowerCase())
-  if (!rows.length) return null
-  const starts = rows.map((a) => a.startDate?.slice(0, 10)).filter((d): d is string => !!d).sort()
-  return { ids: rows.map((a) => a.id), from: starts[0] ?? null }
+  const out = new Map<string, string[]>()
+  for (const a of (await res.json()) as AlbumRow[]) {
+    const k = a.albumName?.trim().toLowerCase()
+    if (k) out.set(k, [...(out.get(k) ?? []), a.id])
+  }
+  return out
 }
 
-/** Ids of the album's photos taken from `from` to `to` (a day wider each side, like photoPoints). */
-async function albumAssetIds(cfg: ImmichConfig, albumIds: string[], from: string, to: string): Promise<Set<string>> {
-  const out = new Set<string>()
+interface DatedAsset {
+  id: string
+  localDateTime?: string
+  fileCreatedAt?: string
+}
+
+/** Photos in the albums (all of them, or only those taken from `from` to `to`, a day wider each side). */
+async function albumAssets(cfg: ImmichConfig, albumIds: string[], from?: string, to?: string): Promise<DatedAsset[]> {
+  const out: DatedAsset[] = []
   for (const albumId of albumIds) {
     let page: number | null = 1
     for (let i = 0; i < MAX_PAGES && page; i++) {
       const res = await immichFetch(cfg, '/search/metadata', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ albumIds: [albumId], takenAfter: `${addDays(from, -1)}T00:00:00.000Z`, takenBefore: `${addDays(to, 2)}T00:00:00.000Z`, size: PAGE_SIZE, page }),
+        body: JSON.stringify({
+          albumIds: [albumId],
+          ...(from && to ? { takenAfter: `${addDays(from, -1)}T00:00:00.000Z`, takenBefore: `${addDays(to, 2)}T00:00:00.000Z` } : {}),
+          size: PAGE_SIZE,
+          page,
+        }),
       })
-      const data = (await res.json()) as { assets?: { items?: { id: string }[]; nextPage?: string | null } }
-      for (const a of data.assets?.items ?? []) out.add(a.id)
+      const data = (await res.json()) as { assets?: { items?: DatedAsset[]; nextPage?: string | null } }
+      out.push(...(data.assets?.items ?? []))
       page = data.assets?.nextPage ? Number(data.assets.nextPage) : null
     }
   }
   return out
 }
 
-/** Which photos counted, for the scan dialog. */
+const START_CACHE_MS = 60 * 60 * 1000
+const startCache = new Map<string, { from: string | null; at: number }>()
+
+/** The day the album really begins (albumCompleteFrom over all its photos); cached for an hour. */
+async function albumStart(cfg: ImmichConfig, albumIds: string[]): Promise<string | null> {
+  const k = [...albumIds].sort().join(',')
+  const hit = startCache.get(k)
+  if (hit && Date.now() - hit.at < START_CACHE_MS) return hit.from
+  const dates = (await albumAssets(cfg, albumIds)).map((a) => (a.localDateTime || a.fileCreatedAt || '').slice(0, 10))
+  const from = albumCompleteFrom(dates)
+  startCache.set(k, { from, at: Date.now() })
+  return from
+}
+
+/** Which photos are yours, as used now. */
+export interface YourPhotoRules {
+  rules: PhotoRule[]
+  /** true = the default (nothing saved in Settings) */
+  auto: boolean
+  /** albums named in the rules that Immich doesn't have */
+  missingAlbums: string[]
+}
+
+/** The saved rules (Settings → Your photos), or the default: the album from the day it really begins. */
+export async function yourPhotoRules(cfg: ImmichConfig, index?: Map<string, string[]>): Promise<YourPhotoRules> {
+  const s = await prisma.appSettings.findUnique({ where: { id: 'singleton' }, select: { photoAlbum: true, photoRules: true } }).catch(() => null)
+  const saved = normalizeRules(s?.photoRules)
+  const albums = index ?? (await albumIndex(cfg))
+  if (saved) {
+    const missing = saved.filter((r) => r.kind === 'album' && !albums.has(r.name.trim().toLowerCase())).map((r) => r.name)
+    return { rules: saved, auto: false, missingAlbums: Array.from(new Set(missing)) }
+  }
+  const name = legacyAlbumName(s?.photoAlbum)
+  if (!name) return { rules: [], auto: true, missingAlbums: [] }
+  const ids = albums.get(name.trim().toLowerCase())
+  if (!ids) return { rules: [], auto: true, missingAlbums: [name] }
+  const from = await albumStart(cfg, ids)
+  // an empty album says nothing: the phone of the month for every day
+  return { rules: from ? defaultRules(name, from) : [], auto: true, missingAlbums: [] }
+}
+
+/** Which photos counted, for the scan and check dialogs. */
 export interface PhotoSource {
-  /** the album used, or null */
-  album: string | null
-  /** first day the album has photos; before it the phone rule was used */
-  albumFrom: string | null
-  /** the album set in Settings but not found in Immich */
-  missingAlbum?: string
-  /** some photos in the range are from before the album (or there's no album): phone rule used */
+  rules: PhotoRule[]
+  auto: boolean
+  missingAlbums: string[]
+  /** some days had no rule: the phone of the month was used */
   phoneRule: boolean
+  /** the rules in words */
+  text: string
 }
 
 /**
- * Keep only your own photos from `points` (taken from `from` to `to`): photos in your album
- * ("Captured by Me" unless Settings says otherwise); for days before the album begins, or without
- * an album, the camera that took the most photos each month (monthCameraPhotos).
+ * Keep only your own photos (taken from `from` to `to`): Settings → Your photos (albums and phones
+ * by date; default "Captured by Me" from the day it really begins); days no rule covers use the
+ * camera that took the most photos each month (monthCameraPhotos).
  */
-export async function ownPhotos(cfg: ImmichConfig, points: PhotoPoint[], from: string, to: string): Promise<{ points: PhotoPoint[]; source: PhotoSource }> {
-  const name = await photoAlbumName()
-  const album = name ? await findAlbum(cfg, name) : null
-  if (!album) {
-    return { points: monthCameraPhotos(points), source: { album: null, albumFrom: null, phoneRule: true, ...(name ? { missingAlbum: name } : {}) } }
-  }
-  const inAlbumTime = (d: string) => !!album.from && d >= album.from
-  const ids = points.some((p) => inAlbumTime(p.date)) ? await albumAssetIds(cfg, album.ids, from, to) : new Set<string>()
-  const before = points.filter((p) => !inAlbumTime(p.date))
+export async function ownPhotos<T extends OwnablePhoto>(cfg: ImmichConfig, points: T[], from: string, to: string): Promise<{ points: T[]; source: PhotoSource }> {
+  const index = await albumIndex(cfg)
+  const { rules, auto, missingAlbums } = await yourPhotoRules(cfg, index)
+  // a line naming an album Immich doesn't have is skipped: its days use the phone of the month
+  const usable = rules.filter((r) => r.kind !== 'album' || index.has(r.name.trim().toLowerCase()))
+  const members = new Map<string, Set<string>>()
+  for (const name of albumsNeeded(usable, from, to)) members.set(name, new Set((await albumAssets(cfg, index.get(name) ?? [], from, to)).map((a) => a.id)))
+  const { own, uncovered } = splitByRules(points, usable, members)
+  const phoneRule = uncovered.length > 0
   return {
-    points: [...points.filter((p) => inAlbumTime(p.date) && ids.has(p.assetId)), ...monthCameraPhotos(before)],
-    source: { album: name, albumFrom: album.from, phoneRule: before.length > 0 },
+    points: [...own, ...monthCameraPhotos(uncovered)],
+    source: { rules, auto, missingAlbums, phoneRule, text: rulesText(rules, phoneRule) },
   }
+}
+
+export interface CameraSpan {
+  camera: string
+  /** first and last day it took a photo */
+  first: string | null
+  last: string | null
+}
+
+/** Cameras in the library with the first and last day each took a photo (for Settings → Your photos). */
+export async function cameraSpans(cfg: ImmichConfig, limit = 60): Promise<CameraSpan[]> {
+  const res = await immichFetch(cfg, '/search/suggestions?type=camera-model')
+  const models = ((await res.json()) as unknown[]).filter((m): m is string => typeof m === 'string' && !!m.trim()).slice(0, limit)
+  const edge = async (model: string, order: 'asc' | 'desc') => {
+    const r = await immichFetch(cfg, '/search/metadata', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, order, size: 1, page: 1, withExif: true }),
+    })
+    const a = ((await r.json()) as { assets?: { items?: SearchAsset[] } }).assets?.items?.[0]
+    return a ? { date: (a.localDateTime || a.fileCreatedAt || '').slice(0, 10) || null, make: a.exifInfo?.make } : null
+  }
+  const out: CameraSpan[] = []
+  const queue = [...models]
+  await Promise.all(
+    Array.from({ length: 6 }, async () => {
+      for (let m = queue.shift(); m !== undefined; m = queue.shift()) {
+        const [a, b] = await Promise.all([edge(m, 'asc'), edge(m, 'desc')])
+        if (!a && !b) continue
+        out.push({ camera: cameraName(a?.make ?? b?.make, m) ?? m, first: a?.date ?? null, last: b?.date ?? null })
+      }
+    }),
+  )
+  return out.sort((x, y) => (y.last ?? '').localeCompare(x.last ?? '') || x.camera.localeCompare(y.camera))
 }
