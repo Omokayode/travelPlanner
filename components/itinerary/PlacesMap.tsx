@@ -27,6 +27,8 @@ export interface PlacesMapProps {
   lodgings?: Lodging[]
   /** day to fit and highlight; null = whole trip */
   focusDay?: number | null
+  /** several days to fit and highlight (a summary row); wins over focusDay */
+  focusDays?: number[] | null
   /** place to emphasise (hovered / selected card) */
   activePlaceId?: string | null
   onPlaceClick?: (placeId: string, dayNumber: number) => void
@@ -47,13 +49,13 @@ const LODGING_ICON = L.divIcon({
   html: '<div style="width:24px;height:24px;border-radius:7px;background:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;box-shadow:0 1px 4px rgb(0 0 0/.4)">🏨</div>',
 })
 
-function Fit({ days, focusDay }: { days: MapDay[]; focusDay?: number | null }) {
+function Fit({ days, focus }: { days: MapDay[]; focus: Set<number> | null }) {
   const map = useMap()
-  const key = `${focusDay ?? 'all'}|${days.map((d) => d.places.map((p) => p.id).join()).join('|')}`
+  const key = `${focus ? Array.from(focus).join(',') : 'all'}|${days.map((d) => d.places.map((p) => p.id).join()).join('|')}`
   useEffect(() => {
     const size = map.getSize()
     if (!size.x || !size.y) return // hidden (display:none) — nothing to fit into
-    const pick = focusDay == null ? days : days.filter((d) => d.dayNumber === focusDay)
+    const pick = !focus ? days : days.filter((d) => focus.has(d.dayNumber))
     const pts = pick.flatMap((d) => d.places.map((p) => [p.location.coords.lat, p.location.coords.lng] as [number, number]))
     if (pts.length === 1) map.flyTo(pts[0], Math.max(map.getZoom(), 12), { duration: 0.6 })
     else if (pts.length > 1) map.flyToBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 14, duration: 0.6 })
@@ -74,7 +76,11 @@ function Resize() {
   return null
 }
 
-export default function PlacesMap({ days, lodgings = [], focusDay = null, activePlaceId, onPlaceClick, className }: PlacesMapProps) {
+export default function PlacesMap({ days, lodgings = [], focusDay = null, focusDays = null, activePlaceId, onPlaceClick, className }: PlacesMapProps) {
+  const focusKey = focusDays ? focusDays.join(',') : focusDay ?? ''
+  // the days in focus (null = the whole trip)
+  const focus = useMemo(() => (focusDays?.length ? new Set(focusDays) : focusDay != null ? new Set([focusDay]) : null), [focusKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const inFocus = (n: number) => !focus || focus.has(n)
   const start = useMemo(() => {
     const p = days.flatMap((d) => d.places)[0]
     return p ? ([p.location.coords.lat, p.location.coords.lng] as [number, number]) : ([39.5, -98.35] as [number, number])
@@ -88,21 +94,21 @@ export default function PlacesMap({ days, lodgings = [], focusDay = null, active
       d.places.forEach((p) => {
         const k = `${p.name.toLowerCase()}|${p.location.coords.lat.toFixed(3)}|${p.location.coords.lng.toFixed(3)}`
         const have = seen.get(k)
-        if (!have || (focusDay != null && d.dayNumber === focusDay && have.d.dayNumber !== focusDay)) seen.set(k, { p, d, key: `${k}|${p.id}` })
+        if (!have || (focus && focus.has(d.dayNumber) && !focus.has(have.d.dayNumber))) seen.set(k, { p, d, key: `${k}|${p.id}` })
       })
     return Array.from(seen.values())
-  }, [days, focusDay])
+  }, [days, focus])
 
   return (
     <MapContainer center={start} zoom={days.some((d) => d.places.length) ? 6 : 4} zoomControl={false} className={className}
       style={{ height: '100%', width: '100%' }}>
       <MapTiles />
       <ZoomControl position="bottomright" />
-      <Fit days={days} focusDay={focusDay} />
+      <Fit days={days} focus={focus} />
       <Resize />
 
       {days.flatMap((d, di) => {
-        const faded = focusDay != null && d.dayNumber !== focusDay
+        const faded = !inFocus(d.dayNumber)
         // an overnight leg (travel on the day's first place) starts where the day before ended
         const before = days.slice(0, di).reverse().find((x) => x.places.length)?.places.slice(-1)[0]
         return d.places.map((p, i) => {
@@ -154,7 +160,7 @@ export default function PlacesMap({ days, lodgings = [], focusDay = null, active
       ))}
 
       {markers.map(({ p, d, key }) => {
-        const faded = focusDay != null && d.dayNumber !== focusDay
+        const faded = !inFocus(d.dayNumber)
         const active = p.id === activePlaceId
         const icon = CITY_LIKE.has(p.category)
           ? cityIcon({ name: mapName(p), color: d.color, active, faded, labelled: !faded || active })

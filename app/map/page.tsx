@@ -11,7 +11,7 @@ import { Globe2, Landmark, Flag, Trees, Building2, ChevronDown, Route } from 'lu
 import clsx from 'clsx'
 import Navbar from '@/components/Navbar'
 import { api, reportError } from '@/lib/client'
-import { photoPlacesOn, statesLabel } from '@/lib/domain/regions'
+import { DASH_COUNTRY_KEY, photoPlacesOn, statesLabel } from '@/lib/domain/regions'
 import type { Layers, MapPark, MapPlace, MapSight, MapTrip } from '@/components/WorldMap'
 
 const WorldMap = dynamic(() => import('@/components/WorldMap'), {
@@ -48,6 +48,7 @@ interface MapData {
   parks: Park[]
   states: StateRow[]
   countries: CountryRow[]
+  byCountry: { name: string }[]
   totals: { trips: number; miles: number; milesDriven: number; milesFlown: number; cities: number; states: number; countries: number; parks: number; monuments: number; sights: number }
 }
 
@@ -64,6 +65,24 @@ const byFirst = (a: string | null | undefined, b: string | null | undefined) => 
 export default function MapPage() {
   const [data, setData] = useState<MapData | null>(null)
   const [year, setYear] = useState<string | null>(null)
+  // one country or all ('' = all) — the same choice as the dashboard's
+  const [country, setCountry] = useState('')
+  useEffect(() => {
+    try {
+      setCountry(localStorage.getItem(DASH_COUNTRY_KEY) ?? '')
+    } catch {
+      /* all */
+    }
+  }, [])
+  const pickCountry = (v: string) => {
+    setCountry(v)
+    setOpen(null)
+    try {
+      localStorage.setItem(DASH_COUNTRY_KEY, v)
+    } catch {
+      /* this visit only */
+    }
+  }
   const [open, setOpen] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('states')
   const [sort, setSort] = useState<Sort>('visits')
@@ -84,25 +103,30 @@ export default function MapPage() {
 
   const view = useMemo(() => {
     if (!data) return null
-    const trips = year ? data.trips.filter((t) => t.startDate.startsWith(year)) : data.trips
-    const ids = year ? new Set(trips.map((t) => t.id)) : null
-    const keep = <T extends Viewable>(xs: T[]) => xs.filter((x) => inView(x, ids, year))
+    const byYear = year ? data.trips.filter((t) => t.startDate.startsWith(year)) : data.trips
+    const ids = year ? new Set(byYear.map((t) => t.id)) : null
+    // the country filter: only what's in that country (parks are all in the US)
+    const inCountry = (x: { country?: string }) => !country || x.country === country
+    const keep = <T extends Viewable & { country?: string }>(xs: T[]) => xs.filter((x) => inView(x, ids, year) && inCountry(x))
     const states = data.states
       .map((s) => {
         const cities = keep(s.cities)
         return { ...s, cities, sights: keep(s.sights), parks: keep(s.parks), days: cities.reduce((n, c) => n + c.days, 0) }
       })
-      .filter((s) => !ids || s.cities.length || s.sights.length || s.parks.length)
+      .filter((s) => (!ids || s.cities.length || s.sights.length || s.parks.length) && (!country || s.country === country))
     const countries = data.countries
       .map((c) => {
         const cities = keep(c.cities)
         return { ...c, cities, parks: keep(c.parks), days: cities.reduce((n, x) => n + x.days, 0), states: c.states.filter((n) => states.some((s) => s.name === n && s.country === c.name)) }
       })
-      .filter((c) => !ids || c.cities.length || c.parks.length)
+      .filter((c) => (!ids || c.cities.length || c.parks.length) && (!country || c.name === country))
     const places = keep(data.places)
     const parks = keep(data.parks)
     const sights = keep(data.sights)
-    const totals = year
+    // routes only of trips with a place in that country
+    const inTripsHere = country ? new Set([...places, ...parks, ...sights].flatMap((x) => x.trips.map((t) => t.id))) : null
+    const trips = inTripsHere ? byYear.filter((t) => inTripsHere.has(t.id)) : byYear
+    const totals = year || country
       ? {
           states: states.length,
           cities: places.length,
@@ -113,7 +137,7 @@ export default function MapPage() {
         }
       : data.totals
     return { trips, states, countries, places, parks, sights, totals }
-  }, [data, year])
+  }, [data, year, country])
 
   // the lists, sorted
   const sorted = useMemo(() => {
@@ -225,6 +249,17 @@ export default function MapPage() {
                 <>Places from your photos are off (<Link href="/settings#been" className="text-accent hover:underline">Settings</Link>)</>
               )}
             </p>
+          )}
+
+          {/* one country or all */}
+          {data && data.byCountry.length > 1 && (
+            <div>
+              <div className="tp-label">Country</div>
+              <select className="tp-input py-1 text-xs w-auto" value={country} onChange={(e) => pickCountry(e.target.value)} aria-label="Country">
+                <option value="">All countries</option>
+                {data.byCountry.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+              </select>
+            </div>
           )}
 
           {/* by year */}

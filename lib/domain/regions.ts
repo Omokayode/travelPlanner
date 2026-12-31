@@ -50,6 +50,12 @@ const US_ABBR: Record<string, string> = {
   Vermont: 'VT', Virginia: 'VA', Washington: 'WA', 'West Virginia': 'WV', Wisconsin: 'WI', Wyoming: 'WY', 'Puerto Rico': 'PR',
 }
 
+/** "TX" → "Texas" (US state codes, e.g. an NPS site's "TN-NC" → the first, Tennessee). */
+export const stateFromCode = (codes: string | null | undefined) => {
+  const code = codes?.split(/[-,\s]+/)[0]?.trim().toUpperCase()
+  return code ? Object.entries(US_ABBR).find(([, v]) => v === code)?.[0] : undefined
+}
+
 /** "Texas" → "TX"; other regions as written ("Bavaria"). */
 export const stateShort = (state: string) => US_ABBR[state.trim()] ?? state.trim()
 

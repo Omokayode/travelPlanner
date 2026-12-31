@@ -33,6 +33,8 @@ import type { Day, Lodging, Place, Travel, Trip } from '@/lib/types'
 import { lodgingForDate, tripStats } from '@/lib/domain/trip'
 import { todayLocal } from '@/lib/domain/dates'
 import { cityName } from '@/lib/domain/cities'
+import TripSummary, { rowLabel } from '@/components/trip/TripSummary'
+import { rowDays, summaryRows } from '@/lib/domain/tripSummary'
 import { foldQuietDays, quietRange, dayHeading, dayWhere } from '@/lib/domain/dayLabel'
 import { dayColor } from '@/lib/dayColors'
 import { formatMiles } from '@/lib/format'
@@ -69,6 +71,10 @@ export default function TripPage() {
   const [stopsFor, setStopsFor] = useState<{ from: Place; to: Place; dayNumber: number } | null>(null)
   const [editingDates, setEditingDates] = useState(false)
   const [mapOpen, setMapOpen] = useState(false)
+  // finished trips open as a summary (1.17); the choice is remembered per trip; null = the default
+  const [summaryOn, setSummaryOn] = useState<boolean | null>(null)
+  const [summaryFocus, setSummaryFocus] = useState<number[] | null>(null)
+  const [summaryLabel, setSummaryLabel] = useState('')
   const queues = useRef(new Map<number, Promise<unknown>>())
   const wide = useMediaQuery('(min-width: 1024px)') // lg: map beside the list
 
@@ -90,6 +96,25 @@ export default function TripPage() {
   useEffect(() => {
     load()
   }, [load])
+
+  const SUMMARY_KEY = `tp-summary-${tripId}`
+  useEffect(() => {
+    try {
+      const v = localStorage.getItem(SUMMARY_KEY)
+      setSummaryOn(v === null ? null : v === 'on')
+    } catch {
+      /* default */
+    }
+  }, [SUMMARY_KEY])
+  const chooseSummary = (on: boolean) => {
+    setSummaryOn(on)
+    setSummaryFocus(null)
+    try {
+      localStorage.setItem(SUMMARY_KEY, on ? 'on' : 'off')
+    } catch {
+      /* this visit only */
+    }
+  }
 
   // quiet days (nothing in them yet) fold into one row; open runs are remembered per trip (key = first day number)
   const QUIET_KEY = `tp-quiet-open-${tripId}`
@@ -298,6 +323,18 @@ export default function TripPage() {
   const locked = !!trip.locked
   const viewOnly = editMode === null ? locked : !editMode
   const finished = trip.endDate < todayLocal()
+  const summary = finished && view === 'itinerary' && (summaryOn ?? true)
+  const focusRow = (nums: number[] | null, label: string) => {
+    setSummaryFocus(nums)
+    setSummaryLabel(nums ? label : '')
+  }
+  /** from the summary into the day view, at that day */
+  const openDay = (n: number) => {
+    chooseSummary(false)
+    revealDay(n)
+    setActiveDay(n)
+    setTimeout(() => document.getElementById(`day-${n}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120)
+  }
 
   return (
     <div className="min-h-screen bg-page">
@@ -313,7 +350,26 @@ export default function TripPage() {
                     view === v.key ? 'bg-ink text-page' : 'text-ink-2 hover:bg-ink/5')}>
                   <v.icon className="w-4 h-4" /> {v.label}
                 </button>
-                {v.key === 'itinerary' && view === 'itinerary' && (
+                {v.key === 'itinerary' && summary && (
+                  <ul className="mt-1 mb-2 space-y-0.5">
+                    {summaryRows(days).map((r) => {
+                      const first = r.kind === 'day' ? r.day : r.days[0]
+                      const nums = rowDays(r)
+                      const on = summaryFocus?.join(',') === nums.join(',')
+                      return (
+                        <li key={first.id}>
+                          <button type="button" onClick={() => { focusRow(nums, rowLabel(r)); document.getElementById(`row-${first.dayNumber}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}
+                            className={clsx('w-full text-left block px-3 py-1.5 rounded-lg border-l-2', on ? 'bg-ink/5 text-ink' : 'text-ink-3 hover:text-ink border-transparent')}
+                            style={on ? { borderColor: dayColor(first.dayNumber) } : undefined}>
+                            <span className="font-medium">{r.kind === 'day' ? format(parseISO(r.day.date), 'EEE M/d') : `${format(parseISO(r.days[0].date), 'M/d')}–${format(parseISO(r.days[r.days.length - 1].date), 'M/d')}`}</span>
+                            <span className="block text-xs truncate">{r.kind === 'day' ? r.route.map((x) => x.name).join(' → ') || '—' : r.base ?? 'no plans'}</span>
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+                {v.key === 'itinerary' && view === 'itinerary' && !summary && (
                   <ul className="mt-1 mb-2 space-y-0.5">
                     {foldQuietDays(days).flatMap((r) => r.kind === 'quiet' && !openQuiet.has(r.days[0].dayNumber)
                       ? [(
@@ -441,8 +497,39 @@ export default function TripPage() {
                   Visited: {trip.visitedCities.map(cityName).join(' · ')}
                 </p>
               )}
+              {finished && (
+                <div role="tablist" aria-label="How to show the trip" className="flex gap-1 p-1 bg-ink/5 rounded-xl w-fit mb-3">
+                  {([['summary', 'Summary'], ['days', 'Day by day']] as const).map(([k, label]) => (
+                    <button key={k} role="tab" type="button" aria-selected={(k === 'summary') === summary} onClick={() => chooseSummary(k === 'summary')}
+                      className={clsx('px-3 py-1 rounded-lg text-xs font-medium', (k === 'summary') === summary ? 'bg-card text-ink shadow-sm' : 'text-ink-3')}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {summary && (
+                <>
+                  {!wide && (
+                    <button type="button" onClick={() => setMapOpen(true)} className="relative block w-full h-[35vh] mb-3 rounded-xl overflow-hidden border border-line" aria-label="Open the map">
+                      <span className="absolute inset-0 pointer-events-none">
+                        <PlacesMap days={mapDays} lodgings={trip.lodgings} focusDays={summaryFocus} />
+                      </span>
+                      <span className="absolute top-2 left-2 z-[500] px-2.5 py-1 rounded-full bg-page/90 text-[11px] font-medium text-ink shadow">{summaryLabel || 'Whole trip'} · tap to open</span>
+                    </button>
+                  )}
+                  <TripSummary
+                    days={days}
+                    photos={!!appSettings?.immichConfigured}
+                    colorOf={dayColor}
+                    focus={summaryFocus}
+                    onFocus={focusRow}
+                    onOpenDay={openDay}
+                    onShowOnMap={wide ? undefined : (nums, label) => { focusRow(nums, label); setMapOpen(true) }}
+                  />
+                </>
+              )}
 
-              {foldQuietDays(days).map((r) => {
+              {!summary && foldQuietDays(days).map((r) => {
                 if (r.kind === 'quiet' && !openQuiet.has(r.days[0].dayNumber))
                   return (
                     <div key={`q-${r.days[0].id}`} className="relative my-3">
@@ -518,10 +605,16 @@ export default function TripPage() {
         {showMap && wide && (
           <div className="border-l border-line">
             <div className="sticky top-14 h-[calc(100vh-3.5rem)]">
-              <PlacesMap days={mapDays} lodgings={trip.lodgings} focusDay={activeDay} activePlaceId={activePlace} onPlaceClick={revealPlace} />
+              <PlacesMap days={mapDays} lodgings={trip.lodgings} focusDay={summary ? null : activeDay} focusDays={summary ? summaryFocus : null} activePlaceId={activePlace} onPlaceClick={revealPlace} />
               <div className="absolute top-3 left-3 z-[500] px-3 py-1.5 rounded-full bg-page/90 backdrop-blur text-xs font-medium text-ink shadow flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full" style={{ background: dayColor(activeDay) }} />
-                {dateOf(activeDay) ? dayHeading(days.find((d) => d.dayNumber === activeDay)!) : ''}
+                {summary ? (
+                  <>{summaryLabel || 'Whole trip'}</>
+                ) : (
+                  <>
+                    <span className="w-2.5 h-2.5 rounded-full" style={{ background: dayColor(activeDay) }} />
+                    {dateOf(activeDay) ? dayHeading(days.find((d) => d.dayNumber === activeDay)!) : ''}
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -539,7 +632,8 @@ export default function TripPage() {
         <div className="fixed inset-0 z-[1050] bg-page flex flex-col" role="dialog" aria-modal="true" aria-label="Map">
           <div className="flex items-center gap-2 p-2 pt-[max(0.5rem,env(safe-area-inset-top))] border-b border-line">
             <div className="flex-1 flex gap-1 overflow-x-auto">
-              {days.map((d) => (
+              {summary && <span className="px-2 py-1.5 text-xs font-medium text-ink">{summaryLabel || 'Whole trip'}</span>}
+              {!summary && days.map((d) => (
                 <button key={d.id} type="button" onClick={() => setActiveDay(d.dayNumber)}
                   className={clsx('px-3 py-1.5 rounded-full text-xs whitespace-nowrap border',
                     activeDay === d.dayNumber ? 'text-white border-transparent' : 'border-line text-ink-2')}
@@ -553,7 +647,7 @@ export default function TripPage() {
             </button>
           </div>
           <div className="flex-1">
-            <PlacesMap days={mapDays} lodgings={trip.lodgings} focusDay={activeDay} activePlaceId={activePlace} onPlaceClick={revealPlace} />
+            <PlacesMap days={mapDays} lodgings={trip.lodgings} focusDay={summary ? null : activeDay} focusDays={summary ? summaryFocus : null} activePlaceId={activePlace} onPlaceClick={revealPlace} />
           </div>
         </div>
       )}
