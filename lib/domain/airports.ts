@@ -32,5 +32,16 @@ export function nearestAirport(at: Coordinates, maxMiles: number, minSize = 1): 
   return best
 }
 
+/** The `n` nearest airports within `maxMiles` (of at least `minSize`), nearest first. */
+export function nearestAirports(at: Coordinates, maxMiles: number, n = 3, minSize = 2): { airport: Airport; miles: number }[] {
+  const out: { airport: Airport; miles: number }[] = []
+  for (const a of AIRPORTS) {
+    if (a.size < minSize || Math.abs(a.lat - at.lat) * 69 > maxMiles) continue
+    const miles = haversineMiles(at, a)
+    if (miles <= maxMiles) out.push({ airport: a, miles })
+  }
+  return out.sort((x, y) => x.miles - y.miles).slice(0, n)
+}
+
 /** "Orlando (MCO)" — the airport's city (first of several) and code, as a place name. */
 export const airportPlaceName = (a: Airport) => `${a.city.split('/')[0].trim() || a.name} (${a.iata})`

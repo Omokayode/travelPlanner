@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import prisma from '@/lib/db'
 import { handler, parseBody } from '@/lib/http'
-import { dateSchema, placeSchema, type PlaceInput } from '@/lib/schemas'
+import { dateSchema, placeSchema, PLACE_CATEGORIES, type PlaceInput } from '@/lib/schemas'
 import { UUID_RE } from '@/lib/immich'
 import { dayFields, dbDate, recomputeVisitedCities, replaceDayPlaces } from '@/lib/server/store'
 import { planTravel, type PlannedPlace } from '@/lib/server/travel'
@@ -26,6 +26,8 @@ const city = z.object({
   transit: z.boolean().optional(),
   /** the airport a flight leaves from / lands at (lib/domain/photoTrips snapAirports) */
   airport: z.object({ iata: z.string().regex(/^[A-Z]{3}$/), name: z.string().trim().min(1).max(200) }).nullish(),
+  /** a well-known place (lib/server/attractions) */
+  attraction: z.object({ name: z.string().trim().min(1).max(200), category: z.enum(PLACE_CATEGORIES), pageId: z.number().int().optional() }).nullish(),
 })
 const body = z.object({
   trips: z
@@ -56,11 +58,13 @@ const cityPlace = (c: z.infer<typeof city>, prev: PlaceInput | undefined): Place
   return placeSchema.parse({
     id: randomUUID(),
     name: c.city,
-    // an airport has no city, so it isn't counted as a city visited
-    category: c.airport ? 'airport' : 'city',
+    // airports and sights have no city, so they aren't counted as cities visited
+    category: c.airport ? 'airport' : c.attraction ? c.attraction.category : 'city',
     location: c.airport
       ? { name: `${c.airport.name} (${c.airport.iata})`, state: c.state ?? undefined, country: c.country ?? undefined, coords }
-      : { name: c.city, city: c.city, state: c.state ?? undefined, country: c.country ?? undefined, coords },
+      : c.attraction
+        ? { name: c.attraction.name, coords }
+        : { name: c.city, city: c.city, state: c.state ?? undefined, country: c.country ?? undefined, coords },
     travel: prev ? { mode: hopMode(prev.location.coords, coords), auto: true } : undefined,
     visited: true,
   })

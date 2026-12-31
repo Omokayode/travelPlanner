@@ -6,7 +6,7 @@ get from one to the next: drives and walks are routed on the map, flights and tr
 entered. Around that sit fuel and toll costs, lodging, a packing list, a budget with expenses,
 weather, and photos from your own Immich.
 
-**Current version: [1.11.3](releases/1.11.3.md)** · [All release notes](releases/index.md) ·
+**Current version: [1.12.0](releases/1.12.0.md)** · [All release notes](releases/index.md) ·
 [Source on GitHub](https://github.com/Omokayode/travelPlanner)
 
 ## What it does
@@ -24,6 +24,12 @@ weather, and photos from your own Immich.
 - **On the road** — phone layout, quick add (expense, note, "I'm here"), weather, photos by date.
 - **Share** a read-only page with family (no costs, bookings or notes).
 - Light and dark themes, a world map of every trip, a day-by-day timeline.
+
+## Data
+
+Maps and places from OpenStreetMap contributors and Wikipedia; US cities from
+[GeoNames](https://www.geonames.org/) (CC BY 4.0); airports from [OurAirports](https://ourairports.com/data/)
+(public domain).
 
 ## Running it
 

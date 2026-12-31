@@ -57,8 +57,8 @@ const cleanTitle = (t: string) => t.replace(/\s*\([^)]*\)\s*$/, '').trim()
  * searched, three at a time (one search only returns the 50 nearest articles — in a downtown
  * that is mostly office buildings).
  */
-export async function wikiNearby(at: Coordinates, radiusM = 15000, searches: string[] = []): Promise<WikiPlace[]> {
-  const key = `${at.lat.toFixed(3)},${at.lng.toFixed(3)},${radiusM},${searches.join('|')}`
+export async function wikiNearby(at: Coordinates, radiusM = 15000, searches: string[] = [], opts: { campus?: boolean } = {}): Promise<WikiPlace[]> {
+  const key = `${at.lat.toFixed(3)},${at.lng.toFixed(3)},${radiusM},${searches.join('|')},${opts.campus ? 'c' : ''}`
   const hit = cache.get(key)
   if (hit && hit.until > Date.now()) return hit.value
 
@@ -93,7 +93,7 @@ export async function wikiNearby(at: Coordinates, radiusM = 15000, searches: str
       seen.add(p.pageid)
       const coords = { lat: c.lat, lng: c.lon }
       if (haversineMiles(at, coords) > (radiusM * 1.6) / 1609) continue
-      const category = wikiKind(p.title, p.description)
+      const category = wikiKind(p.title, p.description, opts)
       if (!category) continue
       out.push({
         pageId: p.pageid,

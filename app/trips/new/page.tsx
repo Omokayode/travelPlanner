@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from 'react'
 import Planner from '@/components/planner/Planner'
+import FromPhotos from '@/components/planner/FromPhotos'
 import { useRouter } from 'next/navigation'
 import { v4 as uuidv4 } from 'uuid'
 import { addDays, daysInclusive, isIsoDate, todayLocal } from '@/lib/domain/dates'
@@ -11,7 +12,7 @@ import { DEFAULT_MPG } from '@/lib/domain/fuel'
 import { useAppSettings } from '@/lib/useAppSettings'
 import {
   Car, Plane, Train, Layers, ArrowRight, ArrowLeft,
-  Check, Loader2, Calendar, DollarSign, Sparkles, Route, PencilLine
+  Check, Loader2, Calendar, DollarSign, Sparkles, Route, PencilLine, Images
 } from 'lucide-react'
 import Navbar from '@/components/Navbar'
 import { Trip, TripType, Vehicle, FuelType, Day } from '@/lib/types'
@@ -35,7 +36,7 @@ const FUEL_TYPES: { type: FuelType; label: string }[] = [
 export default function NewTripPage() {
   const router = useRouter()
   // how to start: plan from an outline (AI or by hand), or the blank wizard below
-  const [start, setStart] = useState<'choose' | 'ai' | 'route' | 'blank'>('choose')
+  const [start, setStart] = useState<'choose' | 'ai' | 'route' | 'blank' | 'photos'>('choose')
   const appSettings = useAppSettings()
   const [ai, setAi] = useState<{ reachable: boolean; model: string } | null>(null)
   useEffect(() => {
@@ -123,11 +124,22 @@ export default function NewTripPage() {
       </div>
     )
   }
+  if (start === 'photos') {
+    return (
+      <div className="min-h-screen bg-page">
+        <Navbar />
+        <FromPhotos onCancel={() => setStart('choose')} />
+      </div>
+    )
+  }
   if (start === 'choose') {
     const options = [
       { key: 'ai' as const, icon: Sparkles, title: 'Describe it', text: 'Say where, when and what you like — the AI drafts the route, then real places fill the days.', disabled: !ai?.reachable, note: ai && !ai.reachable ? 'AI is not available right now' : ai ? `Uses ${ai.model}` : 'Checking the AI…' },
       { key: 'route' as const, icon: Route, title: 'Plan by cities', text: 'Pick the cities and nights; the days fill with sights and food near each one.' },
       { key: 'blank' as const, icon: PencilLine, title: 'Blank trip', text: 'Just the dates — add places day by day yourself.' },
+      ...(appSettings?.immichConfigured
+        ? [{ key: 'photos' as const, icon: Images, title: 'From my photos', text: 'A trip you already took: pick the dates and your photos fill in where you went.' }]
+        : []),
     ]
     return (
       <div className="min-h-screen bg-page">
@@ -135,7 +147,7 @@ export default function NewTripPage() {
         <div className="max-w-3xl mx-auto px-4 py-10">
           <h1 className="text-2xl font-bold text-ink mb-1">New trip</h1>
           <p className="text-ink-3 text-sm mb-6">How do you want to start?</p>
-          <div className="grid sm:grid-cols-3 gap-3">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {options.map((o) => (
               <button key={o.key} type="button" disabled={o.disabled} onClick={() => setStart(o.key)}
                 className="tp-card text-left hover:border-emerald-500/40 disabled:opacity-50 disabled:hover:border-line transition-colors flex flex-col gap-2">
