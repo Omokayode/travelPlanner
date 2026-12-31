@@ -7,7 +7,8 @@
 //                (the month before/after too, for a phone change). No camera → never.
 // - citiesOfDay: the cities in one day's photos, in the order you reached them.
 // - dropInFlight: photos taken on a plane (> 150 mph to or from the next photo) are left out.
-// - findRuns:    stretches of days with photos far from home (default 200 miles), a quiet day
+// - findRuns:    stretches of days with photos far from home (default 200 miles) or nights spent
+//                away (last photo of a day and first of the next > 50 miles from home), a quiet day
 //                in between allowed, that don't overlap a trip you already have; each with where it
 //                started (last photo in the 2 days before, else home) and ended (next photo after,
 //                else home); a place near home (an airport) gets home before / after it.
@@ -601,15 +602,45 @@ function stayedAway(points: PhotoPoint[], far: PhotoPoint[], homes: Homes, a: st
   return !!before && !!after && haversineMiles(before, after) <= AWAY_SAME_AREA_MILES * scaleFor(homeAt(homes, a))
 }
 
+/** Slept away: the last photo of a day and the first of the next both farther from home than this (miles, before scaling). */
+export const NIGHT_AWAY_MILES = 50
+
+/**
+ * Days around nights spent away from home: the last photo of a day and the first photo of the next
+ * day were both taken more than NIGHT_AWAY_MILES from home (a weekend 100 miles away is a trip, a
+ * day trip is not). Both days of each such night.
+ */
+export function nightsAway(points: PhotoPoint[], homes: Homes): Set<string> {
+  const byDay = new Map<string, PhotoPoint[]>()
+  for (const p of [...points].sort((a, b) => a.time.localeCompare(b.time))) byDay.set(p.date, [...(byDay.get(p.date) ?? []), p])
+  const away = (p: PhotoPoint) => {
+    const home = homeAt(homes, p.date)
+    return haversineMiles(home.coords, p) > NIGHT_AWAY_MILES * scaleFor(home)
+  }
+  const out = new Set<string>()
+  byDay.forEach((pts, d) => {
+    const next = byDay.get(addDays(d, 1))
+    if (next && away(pts[pts.length - 1]) && away(next[0])) {
+      out.add(d)
+      out.add(addDays(d, 1))
+    }
+  })
+  return out
+}
+
 export function findRuns(points: PhotoPoint[], homes: Homes | null, existing: { start: string; end: string }[], opts: RunOptions = {}): PhotoRun[] {
   if (!homes) return []
   const minMiles = opts.minMiles ?? 200
   const maxGap = opts.maxGapDays ?? 1
-  const far = dropInFlight(points).filter((p) => {
+  const flown = dropInFlight(points)
+  const far = flown.filter((p) => {
     const home = homeAt(homes, p.date)
     return haversineMiles(home.coords, p) > minMiles * scaleFor(home)
   })
-  const dates = Array.from(new Set(far.map((p) => p.date))).sort()
+  const farDates = new Set(far.map((p) => p.date))
+  // nights away count too, however far (1.15.1)
+  const nights = nightsAway(flown, homes)
+  const dates = Array.from(new Set([...Array.from(farDates), ...Array.from(nights)])).sort()
   const groups: string[][] = []
   for (const d of dates) {
     const g = groups[groups.length - 1]
@@ -622,7 +653,9 @@ export function findRuns(points: PhotoPoint[], homes: Homes | null, existing: { 
     const start = g[0]
     const end = g[g.length - 1]
     if (overlaps(start, end)) continue
-    const r = routeForDates(points, homes, start, end, minMiles, minMiles)
+    // a trip made only of nights away (nothing past minMiles): its places count from NIGHT_AWAY_MILES
+    const miles = g.some((d) => farDates.has(d)) ? minMiles : NIGHT_AWAY_MILES
+    const r = routeForDates(points, homes, start, end, miles, miles)
     if (!r) continue
     runs.push({ start, end, from: r.from, to: r.to, days: r.days, photos: r.photos, sampleAssetId: r.sampleAssetId, name: r.main ? `${r.main} trip` : `Trip ${start}`, maxMiles: r.maxMiles })
   }

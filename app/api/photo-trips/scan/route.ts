@@ -1,5 +1,6 @@
 // POST /api/photo-trips/scan {"from": "YYYY-MM-DD", "to": "YYYY-MM-DD"} — trips hiding in your photos:
-// stretches of days with photos more than 200 miles from home that don't overlap a trip you have,
+// stretches of days with photos more than 200 miles from home, or nights spent more than 50 miles away
+// (1.15.1), that don't overlap a trip you have,
 // each with where it started and ended. Only your own photos count: those in your album ("Captured
 // by Me", Settings → Immich Photos); before the album begins, the phone that took the most photos
 // each month. Reads only that range (at most 12 months) plus 2 days each side (to see where a trip
