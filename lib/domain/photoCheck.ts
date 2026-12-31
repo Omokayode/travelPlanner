@@ -27,6 +27,8 @@ export const AREA_MIN_MINUTES = 30
 export const AREA_MIN_PHOTOS = 5
 /** … or took this many photos there (a quick but busy stop) */
 export const AREA_MANY_PHOTOS = 20
+/** A trip town is where the photos were when one is within this distance of it (miles). */
+export const REPLACE_SAME_MILES = 3
 export const MAX_ADD_PLACES = 12
 export const FLIGHT_MILES = 600
 /** how far from a flight end an airport may be (choices and photo evidence) */
@@ -45,6 +47,7 @@ export type Suggestion =
   | { id: string; kind: 'dates'; text: string; start?: string; end?: string }
   | { id: string; kind: 'start' | 'end'; text: string; dayNumber: number; cities: PhotoCity[] }
   | { id: string; kind: 'add-place'; text: string; dayNumber: number; afterPlaceId: string | null; city: PhotoCity }
+  | { id: string; kind: 'replace-place'; text: string; dayNumber: number; placeId: string; city: PhotoCity }
   | { id: string; kind: 'flight'; text: string; dayNumber: number; placeId: string }
   | { id: string; kind: 'airport'; text: string; dayNumber: number; placeId: string; side: 'from' | 'to'; choices: AirportChoice[]; choice: string }
 
@@ -221,6 +224,24 @@ export function checkTrip(days: TripDay[], route: PhotoRoute | null, opts: Check
       }
     }
     out.push(...adds.sort((x, y) => y.city.photos - x.city.photos).slice(0, MAX_ADD_PLACES))
+
+    // a town on the trip that the photos put somewhere nearby instead (a trip made before the photo
+    // engine knew small towns: the state capital where you really stayed in a small town nearby)
+    for (const rd of route.days) {
+      const day = sorted.find((d) => d.date === rd.date)
+      if (!day) continue
+      const towns = rd.cities.filter((c) => !c.airport && !c.attraction && c.photos >= AREA_MIN_PHOTOS)
+      for (const p of day.places) {
+        if (p.category !== 'city' || atHome(p)) continue
+        const here = rd.cities.some((c) => c.label.toLowerCase() === labelOf(p) || near(coordsOf(p), c, REPLACE_SAME_MILES))
+        if (here) continue // the photos were at it
+        const instead = towns
+          .filter((c) => near(coordsOf(p), c) && !day.places.some((q) => labelOf(q) === c.label.toLowerCase() || near(coordsOf(q), c, REPLACE_SAME_MILES)))
+          .sort((a, b) => b.photos - a.photos)[0]
+        if (!instead) continue
+        out.push({ id: `replace:${day.dayNumber}:${p.id}`, kind: 'replace-place', text: `Replace ${p.name} with ${instead.label} — ${instead.photos} photos there, none in ${p.name}`, dayNumber: day.dayNumber, placeId: p.id, city: instead })
+      }
+    }
   }
 
   // flights: long hops that aren't flights, and flight ends that aren't airports

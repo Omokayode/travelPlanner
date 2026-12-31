@@ -8,6 +8,7 @@ import { HttpError, handler, notFound, parseBody } from '@/lib/http'
 import { daySchema, idSchema } from '@/lib/schemas'
 import { dayFields, dayInclude, recomputeVisitedCities, replaceDayPlaces, toDay } from '@/lib/server/store'
 import { planTravel, type PlannedPlace } from '@/lib/server/travel'
+import { endOf, previousDayEnd, refreshOvernight } from '@/lib/server/overnight'
 import type { Vehicle } from '@/lib/types'
 
 type Ctx = { params: { id: string } }
@@ -32,8 +33,14 @@ export const PUT = handler(async (req: NextRequest, { params }: Ctx) => {
     gas: settings,
     stored: new Map(stored.map((s) => [s.id, { key: s.travelKey, mode: s.travelMode }])),
   }
-  const planned: PlannedPlace[][] = []
-  for (const d of days) planned.push(await planTravel(d.places, ctx))
+  // in day order: a day's overnight leg starts where the day before ends (saved together or not)
+  const order = days.map((d, i) => ({ d, i })).sort((a, b) => a.d.dayNumber - b.d.dayNumber)
+  const planned: PlannedPlace[][] = new Array(days.length)
+  for (const { d, i } of order) {
+    const prev = order.filter((o) => o.d.dayNumber < d.dayNumber && o.d.places.length).pop()
+    const before = prev && prev.d.dayNumber === d.dayNumber - 1 ? endOf(prev.d.places) : await previousDayEnd(params.id, d.dayNumber)
+    planned[i] = await planTravel(d.places, { ...ctx, before })
+  }
 
   const saved = await prisma.$transaction(async (tx) => {
     // clear all first, so a place can move between the days without clashing with itself
@@ -45,5 +52,6 @@ export const PUT = handler(async (req: NextRequest, { params }: Ctx) => {
     await recomputeVisitedCities(tx, params.id)
     return tx.day.findMany({ where: { id: { in: days.map((d) => d.id) } }, include: dayInclude, orderBy: { dayNumber: 'asc' } })
   })
+  for (const { d } of order) await refreshOvernight(params.id, d.dayNumber)
   return NextResponse.json(saved.map(toDay))
 })

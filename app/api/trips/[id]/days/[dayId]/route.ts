@@ -4,6 +4,7 @@ import { HttpError, handler, notFound, parseBody } from '@/lib/http'
 import { daySchema, idSchema } from '@/lib/schemas'
 import { dayFields, dayInclude, recomputeVisitedCities, replaceDayPlaces, toDay } from '@/lib/server/store'
 import { planTravel } from '@/lib/server/travel'
+import { previousDayEnd, refreshOvernight } from '@/lib/server/overnight'
 import type { Vehicle } from '@/lib/types'
 
 type Ctx = { params: { id: string; dayId: string } }
@@ -21,14 +22,16 @@ export const PUT = handler(async (req: NextRequest, { params }: Ctx) => {
   const existing = await prisma.day.findUnique({ where: { id: params.dayId }, select: { tripId: true } })
   if (existing && existing.tripId !== params.id) throw notFound()
 
-  const [settings, stored] = await Promise.all([
+  const [settings, stored, before] = await Promise.all([
     prisma.appSettings.findUnique({ where: { id: 'singleton' }, select: { gasPriceRegular: true, gasPricePremium: true, gasPriceDiesel: true } }),
     prisma.place.findMany({ where: { dayId: params.dayId }, select: { id: true, travelKey: true, travelMode: true } }),
+    previousDayEnd(params.id, body.dayNumber),
   ])
   const places = await planTravel(body.places, {
     vehicle: trip.vehicle as Vehicle | null,
     gas: settings,
     stored: new Map(stored.map((s) => [s.id, { key: s.travelKey, mode: s.travelMode }])),
+    before,
   })
 
   const day = await prisma.$transaction(async (tx) => {
@@ -43,6 +46,8 @@ export const PUT = handler(async (req: NextRequest, { params }: Ctx) => {
     await recomputeVisitedCities(tx, params.id)
     return tx.day.findUniqueOrThrow({ where: { id: params.dayId }, include: dayInclude })
   })
+  // the next day's overnight leg starts where this day now ends
+  await refreshOvernight(params.id, body.dayNumber)
 
   return NextResponse.json(toDay(day))
 })

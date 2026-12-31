@@ -5,6 +5,7 @@ import { handler, parseBody } from '@/lib/http'
 import { tripCreateSchema } from '@/lib/schemas'
 import { dayFields, dbDate, replaceDayPlaces, replaceLodgings, toTrip, tripInclude } from '@/lib/server/store'
 import { planTravel, type PlannedPlace } from '@/lib/server/travel'
+import { endOf } from '@/lib/server/overnight'
 import type { Vehicle } from '@/lib/types'
 
 export const dynamic = 'force-dynamic' // never pre-render or cache at build time
@@ -21,8 +22,10 @@ export const POST = handler(async (req: NextRequest) => {
   // (one day at a time: a planned trip can have many hops, and the routing service is shared)
   const settings = await prisma.appSettings.findUnique({ where: { id: 'singleton' }, select: { gasPriceRegular: true, gasPricePremium: true, gasPriceDiesel: true } })
   const planned: PlannedPlace[][] = []
-  for (const d of body.days || []) {
-    planned.push(await planTravel(d.places, { vehicle: (body.vehicle as Vehicle | null) ?? null, gas: settings, stored: new Map() }))
+  let before: ReturnType<typeof endOf> = null
+  for (const d of [...(body.days || [])].sort((a, b) => a.dayNumber - b.dayNumber)) {
+    planned[(body.days || []).indexOf(d)] = await planTravel(d.places, { vehicle: (body.vehicle as Vehicle | null) ?? null, gas: settings, stored: new Map(), before })
+    before = endOf(d.places) ?? before
   }
   const trip = await prisma.$transaction(async (tx) => {
     await tx.trip.create({

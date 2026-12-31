@@ -83,7 +83,7 @@ export interface Place {
   name: string
   category: PlaceCategory
   location: GeoLocation
-  /** first place of a day has none */
+  /** the first place of a day: none, or an overnight leg from where the day before ended */
   travel?: Travel
   arriveTime?: string // "HH:mm"
   stayMinutes?: number
