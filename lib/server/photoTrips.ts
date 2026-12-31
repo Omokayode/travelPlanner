@@ -79,6 +79,21 @@ export async function photoPoints(cfg: ImmichConfig, from: string, to: string, o
   return out
 }
 
+const OLDEST_YEAR = 1990
+
+/** Year of the oldest photo in the library (Immich search, oldest first, one result). */
+export async function oldestPhotoYear(cfg: ImmichConfig): Promise<number> {
+  const res = await immichFetch(cfg, '/search/metadata', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ order: 'asc', size: 1, page: 1, withExif: false }),
+  })
+  const data = (await res.json()) as { assets?: { items?: { localDateTime?: string; fileCreatedAt?: string }[] } }
+  const first = data.assets?.items?.[0]
+  const y = Number((first?.localDateTime || first?.fileCreatedAt || '').slice(0, 4))
+  return Number.isFinite(y) && y >= OLDEST_YEAR ? y : OLDEST_YEAR
+}
+
 /** Every home (Settings → Where you've lived), oldest first, with positions (missing ones looked up through the cached place search). */
 export async function savedHomes(): Promise<HomeEntry[]> {
   const s = await prisma.appSettings.findUnique({ where: { id: 'singleton' }, select: { homeCity: true, homes: true } })

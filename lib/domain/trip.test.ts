@@ -24,13 +24,16 @@ describe('day and trip totals', () => {
   const d2 = day({ id: 'd2', dayNumber: 2, places: [place('x'), place('y', { mode: 'drive', distance: 10, cost: 3 })] })
 
   it('adds up a day from the travel between places, plus money spent at places', () => {
-    expect(dayTotals(d1)).toEqual({ miles: 151.5, driveMinutes: 120, fuelCost: 10, tollCost: 4, cost: 34, places: 4 })
-    expect(dayTotals({})).toEqual({ miles: 0, driveMinutes: 0, fuelCost: 0, tollCost: 0, cost: 0, places: 0 })
+    expect(dayTotals(d1)).toEqual({ miles: 151.5, driveMinutes: 120, fuelCost: 10, tollCost: 4, cost: 34, places: 4, drivenMiles: 101, flownMiles: 0 })
+    expect(dayTotals({})).toEqual({ miles: 0, driveMinutes: 0, fuelCost: 0, tollCost: 0, cost: 0, places: 0, drivenMiles: 0, flownMiles: 0 })
   })
 
   it('adds up a trip', () => {
     const s = tripStats({ days: [d1, d2], visitedCities: ['Atlanta', 'Nashville'] })
-    expect(s).toMatchObject({ totalMiles: 162, totalDrivingHours: 2, totalCost: 37, citiesCount: 2, daysCompleted: 1, totalDays: 2, stopsCount: 6 })
+    expect(s).toMatchObject({ totalMiles: 162, totalDrivingHours: 2, totalCost: 37, citiesCount: 2, daysCompleted: 1, totalDays: 2, stopsCount: 6, drivenMiles: 111, flownMiles: 0 })
+    // 1.16: miles driven leave flights (and walks) out; flights add up apart
+    const f = tripStats({ days: [day({ id: 'f', dayNumber: 3, places: [place('p'), place('q', { mode: 'flight', distance: 900 })] }), d1], visitedCities: [] })
+    expect([f.drivenMiles, f.flownMiles]).toEqual([101, 900])
   })
 
   it('adds up the dashboard', () => {

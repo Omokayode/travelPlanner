@@ -157,6 +157,9 @@ export interface TripStats {
   daysCompleted: number
   totalDays: number
   stopsCount: number
+  /** miles by car (drive legs) / by plane */
+  drivenMiles: number
+  flownMiles: number
 }
 
 export interface NominatimResult {

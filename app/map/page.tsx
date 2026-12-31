@@ -1,15 +1,18 @@
 'use client'
 
 // Where I've been: the map of everywhere you've been, and beside it the counts (states, cities,
-// National Parks, countries, miles) and your states — tap one to see its cities, parks and sights and
-// fly the map there. Trips matter less here: they're a "by year" filter, and their colours on the map.
-import { useEffect, useMemo, useState } from 'react'
+// National Parks, countries, miles driven) and lists of your states, countries and parks — tap one to
+// see what's in it and fly the map there. Places you've lived count (🏠), and places from your photo
+// library (📷, Places from my photos) unless switched off. Trips are a "by year" filter and colours.
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { Globe2, Landmark, Flag, Trees, Building2, ChevronDown, Route } from 'lucide-react'
 import clsx from 'clsx'
 import Navbar from '@/components/Navbar'
+import PhotoPlacesCard from '@/components/PhotoPlacesCard'
 import { api, reportError } from '@/lib/client'
+import { photoPlacesOn, statesLabel } from '@/lib/domain/regions'
 import type { Layers, MapPark, MapPlace, MapSight, MapTrip } from '@/components/WorldMap'
 
 const WorldMap = dynamic(() => import('@/components/WorldMap'), {
@@ -20,76 +23,148 @@ const WorldMap = dynamic(() => import('@/components/WorldMap'), {
 type TripRef = { id: string; name: string }
 type City = MapPlace
 type Sight = MapSight & { state?: string; country?: string; first: string }
-type Park = MapPark & { state?: string; country?: string; first: string }
+type Park = MapPark & { state?: string; country?: string; first: string; last?: string }
 interface StateRow {
   name: string
   country: string
+  counted: boolean
   days: number
   visits: number
+  first: string | null
   cities: City[]
   sights: Sight[]
   parks: Park[]
 }
+interface CountryRow {
+  name: string
+  days: number
+  first: string | null
+  states: string[]
+  cities: City[]
+  parks: Park[]
+}
 interface MapData {
-  trips: (MapTrip & { miles: number; days: number; daysVisited: number })[]
+  trips: (MapTrip & { miles: number; milesDriven: number; days: number; daysVisited: number })[]
   places: City[]
   sights: Sight[]
   parks: Park[]
   states: StateRow[]
-  totals: { trips: number; miles: number; cities: number; states: number; countries: number; parks: number; monuments: number; sights: number }
+  countries: CountryRow[]
+  stateCountries: string[]
+  totals: { trips: number; miles: number; milesDriven: number; milesFlown: number; cities: number; states: number; countries: number; parks: number; monuments: number; sights: number }
 }
 
-const inTrips = (refs: TripRef[], ids: Set<string> | null) => !ids || refs.some((t) => ids.has(t.id))
+type Tab = 'states' | 'countries' | 'parks'
+type Sort = 'visits' | 'az' | 'first'
+type Viewable = { trips: TripRef[]; source?: 'photos'; first?: string; last?: string }
+
+/** in the year's trips — or, for a place from photos, seen in that year */
+const inView = (x: Viewable, ids: Set<string> | null, year: string | null) =>
+  !ids || x.trips.some((t) => ids.has(t.id)) || (x.source === 'photos' && !!year && (x.first ?? '') <= `${year}-12-31` && (x.last ?? x.first ?? '') >= `${year}-01-01`)
+
+const byFirst = (a: string | null | undefined, b: string | null | undefined) => (a ?? '9999').localeCompare(b ?? '9999')
 
 export default function MapPage() {
   const [data, setData] = useState<MapData | null>(null)
   const [year, setYear] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(null)
+  const [tab, setTab] = useState<Tab>('states')
+  const [sort, setSort] = useState<Sort>('visits')
   const [focus, setFocus] = useState<[number, number][] | null>(null)
-  const [layers, setLayers] = useState<Layers>({ places: true, parks: true, sights: false, stops: false, lodgings: false })
+  const [layers, setLayers] = useState<Layers>({ places: true, parks: true, sights: false, stops: false, lodgings: false, routes: true })
 
-  useEffect(() => {
-    api<MapData>('/api/map').then(setData).catch((e) => reportError(e, 'Could not load the map'))
+  const load = useCallback(() => {
+    api<MapData>(`/api/map${photoPlacesOn() ? '' : '?photos=0'}`).then(setData).catch((e) => reportError(e, 'Could not load the map'))
   }, [])
+  useEffect(() => load(), [load])
 
   const years = useMemo(() => Array.from(new Set((data?.trips ?? []).map((t) => t.startDate.slice(0, 4)))).sort().reverse(), [data])
+
   const view = useMemo(() => {
     if (!data) return null
     const trips = year ? data.trips.filter((t) => t.startDate.startsWith(year)) : data.trips
     const ids = year ? new Set(trips.map((t) => t.id)) : null
+    const keep = <T extends Viewable>(xs: T[]) => xs.filter((x) => inView(x, ids, year))
     const states = data.states
       .map((s) => {
-        const cities = s.cities.filter((c) => inTrips(c.trips, ids))
-        return { ...s, cities, sights: s.sights.filter((x) => inTrips(x.trips, ids)), parks: s.parks.filter((x) => inTrips(x.trips, ids)), days: cities.reduce((n, c) => n + c.days, 0) }
+        const cities = keep(s.cities)
+        return { ...s, cities, sights: keep(s.sights), parks: keep(s.parks), days: cities.reduce((n, c) => n + c.days, 0) }
       })
       .filter((s) => !ids || s.cities.length || s.sights.length || s.parks.length)
-      .sort((a, b) => b.days - a.days || b.cities.length - a.cities.length || a.name.localeCompare(b.name))
-    const places = data.places.filter((c) => inTrips(c.trips, ids))
-    const parks = data.parks.filter((p) => inTrips(p.trips, ids))
-    const sights = data.sights.filter((p) => inTrips(p.trips, ids))
+    const countries = data.countries
+      .map((c) => {
+        const cities = keep(c.cities)
+        return { ...c, cities, parks: keep(c.parks), days: cities.reduce((n, x) => n + x.days, 0), states: c.states.filter((n) => states.some((s) => s.name === n && s.country === c.name)) }
+      })
+      .filter((c) => !ids || c.cities.length || c.parks.length)
+    const places = keep(data.places)
+    const parks = keep(data.parks)
+    const sights = keep(data.sights)
     const totals = year
       ? {
-          states: states.length,
+          states: states.filter((s) => s.counted).length,
           cities: places.length,
           parks: parks.filter((p) => p.kind === 'park').length,
           monuments: parks.filter((p) => p.kind === 'monument').length,
-          countries: new Set(states.map((s) => s.country).filter(Boolean)).size,
-          miles: trips.reduce((n, t) => n + t.miles, 0),
+          countries: countries.length,
+          milesDriven: trips.reduce((n, t) => n + t.milesDriven, 0),
         }
       : data.totals
-    return { trips, states, places, parks, sights, totals }
+    return { trips, states, countries, places, parks, sights, totals }
   }, [data, year])
 
+  // the lists, sorted
+  const sorted = useMemo(() => {
+    if (!view) return null
+    const cmp = <T extends { name: string; days: number; first: string | null }>(a: T, b: T) =>
+      sort === 'az' ? a.name.localeCompare(b.name) : sort === 'first' ? byFirst(a.first, b.first) || a.name.localeCompare(b.name) : b.days - a.days || a.name.localeCompare(b.name)
+    const parks = [...view.parks].sort((a, b) =>
+      a.kind !== b.kind
+        ? a.kind === 'park' ? -1 : 1
+        : sort === 'first' ? byFirst(a.first, b.first) : sort === 'visits' ? b.trips.length - a.trips.length || a.name.localeCompare(b.name) : a.name.localeCompare(b.name),
+    )
+    return { states: view.states.filter((s) => s.counted).sort(cmp), countries: [...view.countries].sort(cmp), parks }
+  }, [view, sort])
+
   const toggle = (k: keyof Layers) => setLayers((l) => ({ ...l, [k]: !l[k] }))
-  const pickState = (s: StateRow) => {
-    const key = `${s.country}|${s.name}`
+  const pick = (key: string, pts: { lat: number; lng: number }[]) => {
     setOpen((o) => (o === key ? null : key))
-    const pts = [...s.cities, ...s.sights, ...s.parks].map((p) => [p.lat, p.lng] as [number, number])
-    if (pts.length) setFocus(pts)
+    if (pts.length) setFocus(pts.map((p) => [p.lat, p.lng] as [number, number]))
+  }
+  const pickTab = (k: Tab) => {
+    setTab(k)
+    setOpen(null)
+    if (k === 'parks') setLayers((l) => ({ ...l, parks: true }))
   }
 
   const t = view?.totals
   const stat = (v: number | undefined) => (v == null ? <span className="skeleton inline-block w-10 h-6" /> : v.toLocaleString())
+  const tripLinks = (refs: TripRef[]) =>
+    Array.from(new Map(refs.map((tr) => [tr.id, tr])).values()).map((tr, i) => (
+      <span key={tr.id}>
+        {i > 0 && ' · '}
+        <Link href={`/trips/${tr.id}`} className="hover:text-accent">{tr.name}</Link>
+      </span>
+    ))
+  const cityRow = (c: City) => (
+    <li key={`${c.name}-${c.lat}`} className="flex justify-between gap-2 text-ink-2">
+      <button type="button" className="truncate hover:text-accent text-left" onClick={() => setFocus([[c.lat, c.lng]])}>
+        {c.home ? '🏠 ' : ''}{c.name}{c.source === 'photos' ? ' 📷' : ''}
+      </button>
+      <span className="text-xs text-ink-3 tabular-nums" title={c.source === 'photos' ? `${c.days} day${c.days === 1 ? '' : 's'} in your photos` : `${c.visits} visit${c.visits === 1 ? '' : 's'}, ${c.days} day${c.days === 1 ? '' : 's'}`}>
+        {c.source === 'photos' ? `${c.days}d` : c.visits ? `${c.visits}× · ${c.days}d` : ''}
+      </span>
+    </li>
+  )
+  const parkRow = (p: Park) => (
+    <li key={p.code} className="text-ink-2">
+      <button type="button" className="hover:text-accent text-left" onClick={() => setFocus([[p.lat, p.lng]])}>
+        {p.kind === 'park' ? '🌲' : '🏛️'} {p.name}{p.source === 'photos' ? ' 📷' : ''}
+      </button>
+    </li>
+  )
+  const chip = (on: boolean) => clsx('px-3 py-1 rounded-full text-xs border transition-colors', on ? 'bg-emerald-500 text-white border-emerald-500' : 'border-line text-ink-2 hover:text-ink')
+  const plural = (n: number, one: string, many: string) => (n ? `${n} ${n === 1 ? one : many}` : '')
 
   return (
     <div className="min-h-screen bg-page flex flex-col">
@@ -100,13 +175,13 @@ export default function MapPage() {
             <h1 className="font-display text-2xl font-semibold text-ink flex items-center gap-2">
               <Globe2 className="w-5 h-5 text-accent" /> Where I&apos;ve been
             </h1>
-            <p className="text-xs text-ink-3 mt-1">Counts use days marked as done. Your home city never counts.</p>
+            <p className="text-xs text-ink-3 mt-1">Counts use days marked as done, places you&apos;ve lived (🏠) and places from your photos (📷).</p>
           </div>
 
           {/* the numbers */}
           <div className="grid grid-cols-2 gap-2">
             {[
-              { icon: Landmark, label: t?.states === 1 ? 'state' : 'states', value: t?.states },
+              { icon: Landmark, label: statesLabel(t?.states ?? 0, data?.stateCountries), value: t?.states },
               { icon: Building2, label: t?.cities === 1 ? 'city' : 'cities', value: t?.cities },
               { icon: Trees, label: t?.parks === 1 ? 'national park' : 'national parks', value: t?.parks, sub: t?.monuments ? `+ ${t.monuments} monument${t.monuments === 1 ? '' : 's'} & sites` : undefined },
               { icon: Flag, label: t?.countries === 1 ? 'country' : 'countries', value: t?.countries },
@@ -121,9 +196,11 @@ export default function MapPage() {
           </div>
           {t && (
             <p className="text-xs text-ink-3 flex items-center gap-1.5 -mt-2">
-              <Route className="w-3.5 h-3.5" /> {t.miles.toLocaleString()} miles travelled
+              <Route className="w-3.5 h-3.5" /> {t.milesDriven.toLocaleString()} miles driven
             </p>
           )}
+
+          <PhotoPlacesCard onChanged={load} />
 
           {/* by year */}
           {years.length > 1 && (
@@ -131,8 +208,7 @@ export default function MapPage() {
               <div className="tp-label">Years</div>
               <div className="flex flex-wrap gap-1.5">
                 {[null, ...years].map((y) => (
-                  <button key={y ?? 'all'} type="button" aria-pressed={year === y} onClick={() => { setYear(y); setOpen(null) }}
-                    className={clsx('px-3 py-1 rounded-full text-xs border transition-colors', year === y ? 'bg-emerald-500 text-white border-emerald-500' : 'border-line text-ink-2 hover:text-ink')}>
+                  <button key={y ?? 'all'} type="button" aria-pressed={year === y} onClick={() => { setYear(y); setOpen(null) }} className={chip(year === y)}>
                     {y ?? 'All'}
                   </button>
                 ))}
@@ -149,99 +225,126 @@ export default function MapPage() {
                   ['places', 'Cities'],
                   ['parks', 'Parks'],
                   ['sights', 'Sights'],
+                  ['routes', 'Routes'],
                   ['stops', 'Stops'],
                   ['lodgings', 'Lodging'],
                 ] as const
               ).map(([k, label]) => (
-                <button key={k} type="button" aria-pressed={layers[k]} onClick={() => toggle(k)}
-                  className={clsx('px-3 py-1 rounded-full text-xs border transition-colors', layers[k] ? 'bg-emerald-500 text-white border-emerald-500' : 'border-line text-ink-2 hover:text-ink')}>
+                <button key={k} type="button" aria-pressed={layers[k]} onClick={() => toggle(k)} className={chip(layers[k])}>
                   {label}
                 </button>
               ))}
             </div>
           </div>
 
-          {/* states → cities, parks, sights */}
+          {/* the lists: states / countries / parks */}
           <div>
-            <div className="tp-label">States</div>
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <div role="tablist" className="flex gap-1 p-1 bg-ink/5 rounded-xl">
+                {(['states', 'countries', 'parks'] as const).map((k) => (
+                  <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => pickTab(k)}
+                    className={clsx('px-3 py-1 rounded-lg text-xs font-medium capitalize', tab === k ? 'bg-card text-ink shadow-sm' : 'text-ink-3')}>
+                    {k}
+                  </button>
+                ))}
+              </div>
+              <select className="tp-input py-1 text-xs w-auto" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort">
+                <option value="visits">Most visited</option>
+                <option value="az">A–Z</option>
+                <option value="first">First visited</option>
+              </select>
+            </div>
+
             <ul className="divide-y divide-line border-y border-line">
-              {view?.states.map((s) => {
-                const key = `${s.country}|${s.name}`
-                const isOpen = open === key
-                const bits = [
-                  s.cities.length ? `${s.cities.length} ${s.cities.length === 1 ? 'city' : 'cities'}` : '',
-                  s.parks.length ? `${s.parks.length} ${s.parks.length === 1 ? 'park' : 'parks'}` : '',
-                  s.sights.length ? `${s.sights.length} ${s.sights.length === 1 ? 'sight' : 'sights'}` : '',
-                ].filter(Boolean)
-                return (
-                  <li key={key}>
-                    <button type="button" onClick={() => pickState(s)} aria-expanded={isOpen} className="w-full flex items-center gap-2 py-2 text-left hover:text-accent">
-                      <ChevronDown className={clsx('w-4 h-4 text-ink-4 shrink-0 transition-transform', !isOpen && '-rotate-90')} />
-                      <span className="flex-1 min-w-0">
-                        <span className="text-sm font-medium text-ink">{s.name}</span>
-                        {s.country && s.country !== 'United States' && <span className="text-xs text-ink-4">, {s.country}</span>}
-                        <span className="block text-xs text-ink-3">{bits.join(' · ') || 'passed through'}</span>
-                      </span>
-                      {s.days > 0 && <span className="text-xs text-ink-3 tabular-nums">{s.days}d</span>}
-                    </button>
-                    {isOpen && (
-                      <div className="pl-6 pb-3 space-y-2 text-sm">
-                        {s.cities.length > 0 && (
-                          <ul className="space-y-0.5">
-                            {s.cities.map((c) => (
-                              <li key={c.name} className="flex justify-between gap-2 text-ink-2">
-                                <button type="button" className="truncate hover:text-accent text-left" onClick={() => setFocus([[c.lat, c.lng]])}>
-                                  {c.name}
-                                </button>
-                                <span className="text-xs text-ink-3 tabular-nums" title={`${c.visits} visit${c.visits === 1 ? '' : 's'}, ${c.days} day${c.days === 1 ? '' : 's'}`}>
-                                  {c.visits}× · {c.days}d
-                                </span>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                        {s.parks.length > 0 && (
-                          <ul className="space-y-0.5">
-                            {s.parks.map((p) => (
-                              <li key={p.code} className="text-ink-2">
-                                <button type="button" className="hover:text-accent text-left" onClick={() => setFocus([[p.lat, p.lng]])}>
-                                  {p.kind === 'park' ? '🌲' : '🏛️'} {p.name}
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                        {s.sights.length > 0 && (
-                          <ul className="space-y-0.5">
-                            {s.sights.map((x) => (
-                              <li key={x.name} className="text-ink-2">
-                                <button type="button" className="hover:text-accent text-left" onClick={() => setFocus([[x.lat, x.lng]])}>
-                                  ⭐ {x.name}
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                        <p className="text-xs text-ink-4">
-                          {Array.from(new Map([...s.cities, ...s.parks, ...s.sights].flatMap((x) => x.trips).map((tr) => [tr.id, tr])).values()).map((tr, i) => (
-                            <span key={tr.id}>
-                              {i > 0 && ' · '}
-                              <Link href={`/trips/${tr.id}`} className="hover:text-accent">{tr.name}</Link>
-                            </span>
-                          ))}
-                        </p>
-                      </div>
+              {tab === 'states' &&
+                sorted?.states.map((s) => {
+                  const key = `s|${s.country}|${s.name}`
+                  const isOpen = open === key
+                  const bits = [plural(s.cities.length, 'city', 'cities'), plural(s.parks.length, 'park', 'parks'), plural(s.sights.length, 'sight', 'sights')].filter(Boolean)
+                  return (
+                    <li key={key}>
+                      <button type="button" onClick={() => pick(key, [...s.cities, ...s.sights, ...s.parks])} aria-expanded={isOpen} className="w-full flex items-center gap-2 py-2 text-left hover:text-accent">
+                        <ChevronDown className={clsx('w-4 h-4 text-ink-4 shrink-0 transition-transform', !isOpen && '-rotate-90')} />
+                        <span className="flex-1 min-w-0">
+                          <span className="text-sm font-medium text-ink">{s.name}</span>
+                          {s.country && s.country !== 'United States' && <span className="text-xs text-ink-4">, {s.country}</span>}
+                          <span className="block text-xs text-ink-3">{bits.join(' · ') || 'passed through'}</span>
+                        </span>
+                        {s.days > 0 && <span className="text-xs text-ink-3 tabular-nums">{s.days}d</span>}
+                      </button>
+                      {isOpen && (
+                        <div className="pl-6 pb-3 space-y-2 text-sm">
+                          {s.cities.length > 0 && <ul className="space-y-0.5">{s.cities.map(cityRow)}</ul>}
+                          {s.parks.length > 0 && <ul className="space-y-0.5">{s.parks.map(parkRow)}</ul>}
+                          {s.sights.length > 0 && (
+                            <ul className="space-y-0.5">
+                              {s.sights.map((x) => (
+                                <li key={x.name} className="text-ink-2">
+                                  <button type="button" className="hover:text-accent text-left" onClick={() => setFocus([[x.lat, x.lng]])}>⭐ {x.name}</button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          <p className="text-xs text-ink-4">{tripLinks([...s.cities, ...s.parks, ...s.sights].flatMap((x) => x.trips))}</p>
+                        </div>
+                      )}
+                    </li>
+                  )
+                })}
+
+              {tab === 'countries' &&
+                sorted?.countries.map((c) => {
+                  const key = `c|${c.name}`
+                  const isOpen = open === key
+                  const bits = [plural(c.states.length, 'state', 'states'), plural(c.cities.length, 'city', 'cities'), plural(c.parks.length, 'park', 'parks')].filter(Boolean)
+                  return (
+                    <li key={key}>
+                      <button type="button" onClick={() => pick(key, [...c.cities, ...c.parks])} aria-expanded={isOpen} className="w-full flex items-center gap-2 py-2 text-left hover:text-accent">
+                        <ChevronDown className={clsx('w-4 h-4 text-ink-4 shrink-0 transition-transform', !isOpen && '-rotate-90')} />
+                        <span className="flex-1 min-w-0">
+                          <span className="text-sm font-medium text-ink">{c.name}</span>
+                          <span className="block text-xs text-ink-3">{bits.join(' · ')}</span>
+                        </span>
+                        {c.days > 0 && <span className="text-xs text-ink-3 tabular-nums">{c.days}d</span>}
+                      </button>
+                      {isOpen && (
+                        <div className="pl-6 pb-3 space-y-2 text-sm">
+                          {c.states.length > 0 && <p className="text-xs text-ink-3">{[...c.states].sort().join(' · ')}</p>}
+                          {c.cities.length > 0 && <ul className="space-y-0.5">{[...c.cities].sort((a, b) => b.days - a.days || a.name.localeCompare(b.name)).map(cityRow)}</ul>}
+                          {c.parks.length > 0 && <ul className="space-y-0.5">{c.parks.map(parkRow)}</ul>}
+                        </div>
+                      )}
+                    </li>
+                  )
+                })}
+
+              {tab === 'parks' &&
+                sorted?.parks.map((p, i, all) => (
+                  <li key={p.code}>
+                    {(i === 0 || all[i - 1].kind !== p.kind) && (
+                      <div className="pt-2 pb-1 text-[11px] uppercase tracking-wide text-ink-4">{p.kind === 'park' ? 'National Parks' : 'Monuments & sites'}</div>
                     )}
+                    <button type="button" onClick={() => pick(`p|${p.code}`, [p])} className="w-full flex items-center gap-2 py-2 text-left hover:text-accent">
+                      <span className="flex-1 min-w-0">
+                        <span className="text-sm font-medium text-ink">{p.kind === 'park' ? '🌲' : '🏛️'} {p.name}{p.source === 'photos' ? ' 📷' : ''}</span>
+                        <span className="block text-xs text-ink-3">
+                          {[p.state, p.first ? `first ${new Date(`${p.first}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })}` : ''].filter(Boolean).join(' · ')}
+                        </span>
+                      </span>
+                    </button>
+                    {open === `p|${p.code}` && p.trips.length > 0 && <p className="pl-2 pb-2 text-xs text-ink-4">{tripLinks(p.trips)}</p>}
                   </li>
-                )
-              })}
+                ))}
+
+              {data && tab === 'states' && sorted?.states.length === 0 && <li className="py-3 text-sm text-ink-3">No states yet in {data.stateCountries.join(', ')} (Settings → Where I’ve been).</li>}
+              {data && tab === 'parks' && sorted?.parks.length === 0 && <li className="py-3 text-sm text-ink-3">No National Park Service sites yet.</li>}
               {!data && [0, 1, 2, 3].map((i) => <li key={i} className="skeleton h-10 my-1" />)}
             </ul>
           </div>
         </aside>
 
         <div className="order-1 lg:order-2 shrink-0 lg:shrink lg:flex-1 h-[60vh] lg:h-[calc(100vh-3.5rem)] relative">
-          {data && data.trips.length === 0 ? (
+          {data && data.trips.length === 0 && data.places.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center p-6">
               <Globe2 className="w-10 h-10 text-ink-4 mb-3" />
               <p className="text-ink-2">No trips yet — your routes will show up here.</p>

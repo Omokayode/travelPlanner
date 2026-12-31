@@ -46,6 +46,8 @@ const settingsInput = z
     immichAlbumId: z.string().trim().max(64).nullable().optional(),
     /** trips from photos: only photos in this album count (null = "Captured by Me", "" = none) */
     photoAlbum: z.string().trim().max(200).nullable().optional(),
+    /** countries whose states count in "states" (Where I've been, dashboard); null/[] = the US */
+    stateCountries: z.array(z.string().trim().min(1).max(100)).max(50).nullable().optional(),
     /** which photos are yours: albums and phones by date (lib/domain/photoRules.ts); null/[] = the default */
     photoRules: z
       .array(
@@ -115,6 +117,7 @@ async function publicView(s: Stored) {
     homes: homesFrom(s.homes, s.homeCity),
     /** null = the default (the album from the day it really begins) */
     photoRules: normalizeRules(s.photoRules),
+    stateCountries: Array.isArray(s.stateCountries) && s.stateCountries.length ? (s.stateCountries as string[]) : ['United States'],
     tollPass: tollPassId(s.tollPass),
     tollRates: parseTollRates(s.tollRates),
     tollRatesCustom: s.tollRates != null,
@@ -134,7 +137,7 @@ async function publicView(s: Stored) {
 export const GET = handler(async () => NextResponse.json(await publicView(await load())))
 
 export const PUT = handler(async (req: NextRequest) => {
-  const { immichApiKey, clearImmichApiKey, googleServerKey, clearGoogleServerKey, googleMapsKey, clearGoogleMapsKey, tollRates: rates, flightFare: fare, homes, photoRules, ...rest } = await parseBody(req, settingsInput)
+  const { immichApiKey, clearImmichApiKey, googleServerKey, clearGoogleServerKey, googleMapsKey, clearGoogleMapsKey, tollRates: rates, flightFare: fare, homes, photoRules, stateCountries, ...rest } = await parseBody(req, settingsInput)
   const data: Prisma.AppSettingsUpdateInput = { ...rest }
   if (homes !== undefined) {
     // one home without a date (the earliest), dates as YYYY-MM-DD, oldest first; the newest is the home city
@@ -143,6 +146,10 @@ export const PUT = handler(async (req: NextRequest) => {
     const clean = list.filter((h, i) => h.since || i === seenUndated)
     data.homes = clean.length ? (clean as unknown as Prisma.InputJsonValue) : Prisma.DbNull
     data.homeCity = currentHome(clean)?.label ?? null
+  }
+  if (stateCountries !== undefined) {
+    const list = Array.from(new Set((stateCountries ?? []).map((c) => c.trim()).filter(Boolean)))
+    data.stateCountries = list.length ? list : Prisma.DbNull
   }
   if (photoRules !== undefined) {
     const clean = normalizeRules(photoRules)

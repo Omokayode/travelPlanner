@@ -13,6 +13,7 @@ import { tripStats, tripStatus, type TripStatus } from '@/lib/domain/trip'
 import { todayLocal } from '@/lib/domain/dates'
 import { api, reportError } from '@/lib/client'
 import { useAppSettings } from '@/lib/useAppSettings'
+import { photoPlacesOn, statesLabel } from '@/lib/domain/regions'
 
 /** Past trips shown as full cards; older ones are short rows. */
 const RECENT = 3
@@ -24,6 +25,7 @@ interface BeenTotals {
   parks: number
   monuments: number
   miles: number
+  milesDriven: number
 }
 
 export default function HomePage() {
@@ -31,11 +33,15 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true)
   const [reload, setReload] = useState(0)
   const [been, setBeen] = useState<BeenTotals | null>(null)
+  const [stateCountries, setStateCountries] = useState<string[]>()
   const settings = useAppSettings()
 
   useEffect(() => {
-    api<{ totals: BeenTotals }>('/api/map?summary=1')
-      .then((d) => setBeen(d.totals))
+    api<{ totals: BeenTotals; stateCountries: string[] }>(`/api/map?summary=1${photoPlacesOn() ? '' : '&photos=0'}`)
+      .then((d) => {
+        setBeen(d.totals)
+        setStateCountries(d.stateCountries)
+      })
       .catch(() => setBeen(null))
   }, [reload])
 
@@ -123,7 +129,7 @@ export default function HomePage() {
           {been && (been.cities > 0 || been.states > 0) && (
             <Link href="/map" className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 mb-8 group" aria-label="Open Where I've been">
               {[
-                { icon: Landmark, value: been.states, label: been.states === 1 ? 'state' : 'states' },
+                { icon: Landmark, value: been.states, label: statesLabel(been.states, stateCountries) },
                 { icon: Building2, value: been.cities, label: been.cities === 1 ? 'city' : 'cities' },
                 { icon: Trees, value: been.parks, label: been.parks === 1 ? 'national park' : 'national parks', sub: been.monuments ? `+ ${been.monuments} monument${been.monuments === 1 ? '' : 's'} & sites` : undefined },
                 { icon: Flag, value: been.countries, label: been.countries === 1 ? 'country' : 'countries' },
@@ -136,7 +142,7 @@ export default function HomePage() {
                 </div>
               ))}
               <p className="col-span-2 sm:col-span-4 text-xs text-ink-3">
-                {been.miles.toLocaleString()} miles travelled · <span className="text-accent group-hover:underline">Where I&apos;ve been →</span>
+ {been.milesDriven.toLocaleString()} miles driven · <span className="text-accent group-hover:underline">Where I&apos;ve been →</span>
               </p>
             </Link>
           )}

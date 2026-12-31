@@ -7,6 +7,7 @@ import ThemeSwitch from '@/components/ui/ThemeSwitch'
 import AiSettings from '@/components/settings/AiSettings'
 import MapsSettings, { type MapsPatch, type MapsSettingsValue } from '@/components/settings/MapsSettings'
 import PhotoRulesField from '@/components/settings/PhotoRulesField'
+import BeenSettings from '@/components/settings/BeenSettings'
 import type { PhotoRule } from '@/lib/domain/photoRules'
 import HomesSettings from '@/components/settings/HomesSettings'
 import type { HomeEntry } from '@/lib/domain/homes'
@@ -20,6 +21,7 @@ interface AppSettings {
   immichAlbumId?: string | null
   photoAlbum?: string | null
   photoRules?: PhotoRule[] | null
+  stateCountries?: string[]
   immichKeySet?: boolean
   immichFromEnv?: boolean
   immichUrlFromEnv?: boolean
@@ -157,6 +159,8 @@ export default function SettingsPage() {
         </div>
 
         <HomesSettings homes={settings.homes ?? []} immich={!!settings.immichConfigured} onSave={(homes) => save({ homes })} />
+
+        <BeenSettings stateCountries={settings.stateCountries ?? ['United States']} immich={!!settings.immichConfigured} onSave={(stateCountries) => save({ stateCountries })} />
 
         <AiSettings onSave={(patch) => save(patch)} />
 
