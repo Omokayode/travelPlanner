@@ -78,7 +78,7 @@ function airportPlace(code: string, keep: PlaceInput): PlaceInput | null {
   const a = AIRPORTS.find((x) => x.iata === code)
   if (!a) return null
   const name = airportPlaceName(a)
-  return placeSchema.parse({ ...keep, name, category: 'airport', location: { name: `${a.name} (${a.iata})`, state: a.state, country: 'United States', coords: { lat: a.lat, lng: a.lng } } })
+  return placeSchema.parse({ ...keep, name, category: 'airport', location: { name: `${a.name} (${a.iata})`, state: a.state || undefined, country: a.country, coords: { lat: a.lat, lng: a.lng } } })
 }
 
 const codeOf = (p: PlaceInput) => airportCode(p.name) ?? airportCode(p.location.name)

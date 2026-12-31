@@ -50,6 +50,8 @@ model Trip {
   proposedBudget Json?
   /// Secret for the read-only share link (/share/<token>); null = not shared.
   shareToken     String?  @unique
+  /// locked = opens in view mode (no edit buttons); "Edit" still allows changes
+  locked         Boolean  @default(false)
 
   days         Day[]
   lodgings     Lodging[]
@@ -66,8 +68,12 @@ model AppSettings {
   gasPricePremium Float?
   gasPriceDiesel  Float?
   savedVehicles   Json?
-  /// "City, State" you travel from; not counted as a city visited
+  /// "City, State" you travel from; not counted as a city visited. The current home: kept equal to the
+  /// newest entry of `homes` when that is used.
   homeCity        String?
+  /// where you lived over time: [{label, coords?, since: "YYYY-MM-DD" | null}] (lib/domain/homes.ts);
+  /// null = only homeCity
+  homes           Json?
   /// Ollama model for planning (Settings → AI); null = OLLAMA_MODEL / default
   aiModel         String?
   aiArrangeDays   Boolean  @default(false)

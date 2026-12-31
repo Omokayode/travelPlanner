@@ -1,23 +1,43 @@
-// app/page.tsx — dashboard: trips grouped into on the road / coming up / past.
+// app/page.tsx — dashboard: where you've been (states, cities, National Parks, countries), then trips:
+// on the road / coming up / the last 3 as cards, older ones as short rows by year.
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { Plus, Map, TrendingUp, Globe, Sparkles } from 'lucide-react'
+import { Plus, Globe, Sparkles, Landmark, Building2, Trees, Flag } from 'lucide-react'
 import Navbar from '@/components/Navbar'
-import TripCard, { TripCardSkeleton } from '@/components/TripCard'
+import TripCard, { TripCardSkeleton, TripRow } from '@/components/TripCard'
 import PhotoTripFinder from '@/components/PhotoTripFinder'
 import { Trip } from '@/lib/types'
-import { overallStats, tripStats, tripStatus, type TripStatus } from '@/lib/domain/trip'
+import { tripStats, tripStatus, type TripStatus } from '@/lib/domain/trip'
 import { todayLocal } from '@/lib/domain/dates'
 import { api, reportError } from '@/lib/client'
 import { useAppSettings } from '@/lib/useAppSettings'
+
+/** Past trips shown as full cards; older ones are short rows. */
+const RECENT = 3
+
+interface BeenTotals {
+  states: number
+  cities: number
+  countries: number
+  parks: number
+  monuments: number
+  miles: number
+}
 
 export default function HomePage() {
   const [trips, setTrips] = useState<Trip[]>([])
   const [loading, setLoading] = useState(true)
   const [reload, setReload] = useState(0)
+  const [been, setBeen] = useState<BeenTotals | null>(null)
   const settings = useAppSettings()
+
+  useEffect(() => {
+    api<{ totals: BeenTotals }>('/api/map?summary=1')
+      .then((d) => setBeen(d.totals))
+      .catch(() => setBeen(null))
+  }, [reload])
 
   useEffect(() => {
     let alive = true
@@ -39,16 +59,24 @@ export default function HomePage() {
     }
   }
 
-  const totalStats = overallStats(trips)
   const groups = useMemo(() => {
     const today = todayLocal()
     const withStatus = trips.map((t) => ({ trip: t, status: tripStatus(t.startDate, t.endDate, today) }))
     const of = (k: TripStatus['kind']) => withStatus.filter((x) => x.status.kind === k)
+    const past = of('past').sort((a, b) => b.trip.startDate.localeCompare(a.trip.startDate))
     return [
       { key: 'ongoing', title: 'On the road', items: of('ongoing') },
       { key: 'upcoming', title: 'Coming up', items: of('upcoming').sort((a, b) => a.trip.startDate.localeCompare(b.trip.startDate)) },
-      { key: 'past', title: 'Past trips', items: of('past').sort((a, b) => b.trip.startDate.localeCompare(a.trip.startDate)) },
+      { key: 'recent', title: 'Recent trips', items: past.slice(0, RECENT) },
     ].filter((g) => g.items.length)
+  }, [trips])
+  // older trips: short rows, grouped by year
+  const older = useMemo(() => {
+    const today = todayLocal()
+    const past = trips.filter((t) => tripStatus(t.startDate, t.endDate, today).kind === 'past').sort((a, b) => b.startDate.localeCompare(a.startDate)).slice(RECENT)
+    const byYear = new Map<string, Trip[]>()
+    for (const t of past) byYear.set(t.startDate.slice(0, 4), [...(byYear.get(t.startDate.slice(0, 4)) ?? []), t])
+    return Array.from(byYear.entries())
   }, [trips])
 
   return (
@@ -92,19 +120,24 @@ export default function HomePage() {
             </div>
           </div>
 
-          {(totalStats.miles > 0 || totalStats.cities > 0) && (
-            <Link href="/map" className="grid grid-cols-3 gap-2 sm:gap-4 mb-8 group" aria-label="Open the map of all trips">
+          {been && (been.cities > 0 || been.states > 0) && (
+            <Link href="/map" className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 mb-8 group" aria-label="Open Where I've been">
               {[
-                { icon: Map, value: Math.round(totalStats.miles).toLocaleString(), label: 'miles' },
-                { icon: Globe, value: totalStats.cities, label: 'cities' },
-                { icon: TrendingUp, value: `$${Math.round(totalStats.cost).toLocaleString()}`, label: 'spent' },
+                { icon: Landmark, value: been.states, label: been.states === 1 ? 'state' : 'states' },
+                { icon: Building2, value: been.cities, label: been.cities === 1 ? 'city' : 'cities' },
+                { icon: Trees, value: been.parks, label: been.parks === 1 ? 'national park' : 'national parks', sub: been.monuments ? `+ ${been.monuments} monument${been.monuments === 1 ? '' : 's'} & sites` : undefined },
+                { icon: Flag, value: been.countries, label: been.countries === 1 ? 'country' : 'countries' },
               ].map((s) => (
-                <div key={s.label} className="tp-card p-3 sm:p-4 text-center group-hover:border-emerald-500/30 transition-colors">
-                  <s.icon className="w-5 h-5 text-accent mx-auto mb-1 sm:mb-2" />
-                  <div className="text-lg sm:text-2xl font-bold text-ink">{s.value}</div>
-                  <div className="text-ink-3 text-xs mt-0.5">{s.label}</div>
+                <div key={s.label} className="tp-card p-3 sm:p-4 group-hover:border-emerald-500/30 transition-colors">
+                  <s.icon className="w-5 h-5 text-accent mb-1 sm:mb-2" />
+                  <div className="text-2xl sm:text-3xl font-bold text-ink leading-none">{s.value.toLocaleString()}</div>
+                  <div className="text-ink-3 text-xs mt-1">{s.label}</div>
+                  {s.sub && <div className="text-[11px] text-ink-4">{s.sub}</div>}
                 </div>
               ))}
+              <p className="col-span-2 sm:col-span-4 text-xs text-ink-3">
+                {been.miles.toLocaleString()} miles travelled · <span className="text-accent group-hover:underline">Where I&apos;ve been →</span>
+              </p>
             </Link>
           )}
 
@@ -135,6 +168,23 @@ export default function HomePage() {
                   </div>
                 </section>
               ))}
+              {older.length > 0 && (
+                <section aria-labelledby="h-older">
+                  <h2 id="h-older" className="text-sm font-semibold text-ink-2 uppercase tracking-wide mb-2">Earlier trips</h2>
+                  <div className="space-y-4">
+                    {older.map(([year, list]) => (
+                      <div key={year}>
+                        <div className="text-xs font-semibold text-ink-3 mb-1">{year}</div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-4">
+                          {list.map((t) => (
+                            <TripRow key={t.id} trip={t} autoCover={!!settings?.immichConfigured} />
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
             </div>
           )}
         </div>

@@ -10,7 +10,7 @@ import { getImmichConfig } from '@/lib/immich'
 import { AIRPORTS, airportPlaceName } from '@/lib/domain/airports'
 import { airportVisits, checkTrip, extendDates, type Suggestion } from '@/lib/domain/photoCheck'
 import { addDays, routeForDates, type PhotoCity } from '@/lib/domain/photoTrips'
-import { homePosition, ownPhotos, photoPoints, type PhotoSource } from '@/lib/server/photoTrips'
+import { homeTimeline, ownPhotos, photoPoints, type PhotoSource } from '@/lib/server/photoTrips'
 import { addAttractions } from '@/lib/server/attractions'
 import { dayInclude, dbDate, isoDate, recomputeVisitedCities, replaceDayPlaces, toDay } from '@/lib/server/store'
 import { planTravel } from '@/lib/server/travel'
@@ -22,6 +22,8 @@ export interface PhotoCheck {
   source: PhotoSource | null
   photos: number
   suggestions: Suggestion[]
+  /** day number → date, to name the days ("Sat, Jun 8") */
+  dates: Record<number, string>
 }
 
 async function loadTrip(tripId: string) {
@@ -37,18 +39,20 @@ export async function photoCheck(tripId: string, onProgress?: (msg: string) => v
   const start = isoDate(trip.startDate)
   const end = isoDate(trip.endDate)
   const cfg = await getImmichConfig()
-  const home = await homePosition()
-  if (!cfg || !home) return { source: null, photos: 0, suggestions: checkTrip(days, null, { home: home?.coords }) }
+  const homes = await homeTimeline()
+  const home = homes?.(start) ?? null
+  const dates = Object.fromEntries(days.map((d) => [d.dayNumber, d.date]))
+  if (!cfg || !homes || !home) return { source: null, photos: 0, suggestions: checkTrip(days, null, { home: home?.coords }), dates }
   onProgress?.('Reading the photos from those days…')
   const points = await photoPoints(cfg, addDays(start, -3), addDays(end, 3))
   onProgress?.('Keeping your own photos…')
   const own = await ownPhotos(cfg, points, addDays(start, -3), addDays(end, 3))
-  const base = routeForDates(own.points, home, start, end)
+  const base = routeForDates(own.points, homes, start, end)
   onProgress?.('Looking for well-known places in your photos…')
   const route = base ? await addAttractions(base, own.points, home) : null
   const extend = extendDates(own.points, home, start, end)
   const suggestions = checkTrip(days, route, { extend, home: home.coords, visits: airportVisits(own.points) })
-  return { source: own.source, photos: own.points.filter((p) => p.date >= start && p.date <= end).length, suggestions }
+  return { source: own.source, photos: own.points.filter((p) => p.date >= start && p.date <= end).length, suggestions, dates }
 }
 
 /** A photo town or airport as a place on the trip. */
@@ -73,7 +77,7 @@ function airportPlace(iata: string, visited: boolean, travel?: PlaceInput['trave
   const a = AIRPORTS.find((x) => x.iata === iata)
   if (!a) return null
   const label = airportPlaceName(a)
-  return placeFor({ city: label, state: a.state, country: 'United States', label, lat: a.lat, lng: a.lng, photos: 0, sampleAssetId: '', airport: { iata: a.iata, name: a.name } }, visited, travel)
+  return placeFor({ city: label, state: a.state || undefined, country: a.country, label, lat: a.lat, lng: a.lng, photos: 0, sampleAssetId: '', airport: { iata: a.iata, name: a.name } }, visited, travel)
 }
 
 /** Empty days before day 1 / after the last day, so the trip covers `start`…`end` (never removes any). */

@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { format, parseISO } from 'date-fns'
 import { BedDouble, Bus, Car, CheckCircle2, Footprints, Plane, Ship, Train } from 'lucide-react'
 import clsx from 'clsx'
+import { dayCities } from '@/lib/domain/dayLabel'
 import type { Trip, TransportMode } from '@/lib/types'
 import { PLACE_ICONS } from '@/lib/types'
 import { lodgingForDate } from '@/lib/domain/trip'
@@ -37,7 +38,7 @@ export default function TripTimeline({ trip, linkBase }: { trip: Trip; linkBase?
         const heading = (
           <>
             <div className="text-xs text-ink-3">
-              Day {day.dayNumber} · {format(parseISO(day.date), 'EEE, MMM d')}
+              {format(parseISO(day.date), 'EEE, MMM d')}{dayCities(day).length ? ` · ${dayCities(day).join(', ')}` : ''}
             </div>
             <div className="font-medium text-ink group-hover:text-accent transition-colors">{title}</div>
           </>
@@ -52,7 +53,7 @@ export default function TripTimeline({ trip, linkBase }: { trip: Trip; linkBase?
                 day.visited ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-card text-accent border-emerald-500/40',
               )}
             >
-              {day.visited ? <CheckCircle2 className="w-5 h-5" /> : day.dayNumber}
+              {day.visited ? <CheckCircle2 className="w-5 h-5" /> : format(parseISO(day.date), 'd')}
             </span>
 
             {base ? (

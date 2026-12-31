@@ -10,13 +10,17 @@ export function cityLabel(p: Pick<Place, 'category' | 'location'>): string | nul
   return state?.trim() ? `${c}, ${state.trim()}` : c
 }
 
-/** Unique city labels of visited days, in the order first reached, without the home city. */
-export function visitedCities(days: Pick<Day, 'dayNumber' | 'visited' | 'places'>[], homeCity?: string | null): string[] {
+/** The home city: one label, or the home on each date (lib/domain/homes.ts homeLabelAt). */
+export type HomeLabel = string | null | undefined | ((date: string) => string | null)
+const homeOnDay = (home: HomeLabel, date: string) => (typeof home === 'function' ? home(date) : home?.trim().toLowerCase() || null)
+
+/** Unique city labels of visited days, in the order first reached, without the home city of that day. */
+export function visitedCities(days: Pick<Day, 'dayNumber' | 'date' | 'visited' | 'places'>[], homeCity?: HomeLabel): string[] {
   const out: string[] = []
   const seen = new Set<string>()
-  const home = homeCity?.trim().toLowerCase()
   for (const d of [...days].sort((a, b) => a.dayNumber - b.dayNumber)) {
     if (!d.visited) continue
+    const home = homeOnDay(homeCity, d.date)
     for (const p of d.places) {
       const label = cityLabel(p)
       if (!label || seen.has(label.toLowerCase()) || label.toLowerCase() === home) continue

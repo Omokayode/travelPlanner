@@ -17,6 +17,7 @@ interface ImmichAsset {
   type: string
   originalFileName: string
   thumbUrl: string
+  smallUrl: string
   fullUrl: string
   takenAt?: string
   city?: string
@@ -31,6 +32,8 @@ interface Props {
   endDate?: string
   /** trip page: called after places from photos were added (reload the trip) */
   onPlacesAdded?: () => void
+  /** locked trip: look only (no cover change, no photo check) */
+  readOnly?: boolean
 }
 
 // Optional per-trip album filter, remembered in this browser. '' = all photos from those dates.
@@ -44,7 +47,7 @@ function readSavedAlbum(tripId: string): string {
   }
 }
 
-export default function ImmichPanel({ tripId, dayDate, startDate, endDate, onPlacesAdded }: Props) {
+export default function ImmichPanel({ tripId, dayDate, startDate, endDate, onPlacesAdded, readOnly }: Props) {
   const from = dayDate || startDate || ''
   const to = dayDate || endDate || from
 
@@ -167,7 +170,7 @@ export default function ImmichPanel({ tripId, dayDate, startDate, endDate, onPla
         </div>
       </div>
 
-      {!dayDate && configured && <PhotoCheck tripId={tripId} variant="card" onApplied={() => onPlacesAdded?.()} />}
+      {!dayDate && configured && !readOnly && <PhotoCheck tripId={tripId} variant="card" onApplied={() => onPlacesAdded?.()} />}
 
       {error && <div className="text-sm text-danger bg-red-500/10 rounded-xl px-3 py-2">{error}</div>}
 
@@ -198,7 +201,7 @@ export default function ImmichPanel({ tripId, dayDate, startDate, endDate, onPla
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- served by our own Immich proxy */}
               <img
-                src={asset.thumbUrl}
+                src={asset.smallUrl}
                 alt={asset.originalFileName}
                 loading="lazy"
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
@@ -217,7 +220,7 @@ export default function ImmichPanel({ tripId, dayDate, startDate, endDate, onPla
           alt: a.originalFileName,
           href: a.fullUrl,
           caption: [a.takenAt?.replace('T', ' ').slice(0, 16), a.city].filter(Boolean).join(' · '),
-          action: (
+          action: readOnly ? undefined : (
             <button type="button" onClick={() => setCover(a.id)} className="inline-flex items-center gap-1 text-emerald-300 hover:text-emerald-200">
               <ImageIcon className="w-3 h-3" /> Use as trip cover
             </button>

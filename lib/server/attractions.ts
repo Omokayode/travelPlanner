@@ -6,12 +6,14 @@
 // readers over the last month (article length isn't a good sign — an old Broadway theatre can have a long
 // article that few read). Places that no longer exist are skipped (a closed date range in the description,
 // or a "demolished / dissolved" date on Wikidata — the old Civic Arena next to Pittsburgh's new one).
+// National Park Service sites come first and need no lookup: 3+ photos inside one on a day (lib/domain/nps.ts).
 import 'server-only'
 import { wikiNearby } from '@/lib/wiki'
 import { USER_AGENT } from '@/lib/config'
 import { haversineMiles } from '@/lib/domain/geo'
 import { nearestAirport } from '@/lib/domain/airports'
-import { dropInFlight, HOME_RADIUS_MILES, type Home, type PhotoCity, type PhotoPoint, type PhotoRoute } from '@/lib/domain/photoTrips'
+import { npsSiteAt } from '@/lib/domain/nps'
+import { dropInFlight, HOME_RADIUS_MILES, scaleFor, type Home, type PhotoCity, type PhotoPoint, type PhotoRoute } from '@/lib/domain/photoTrips'
 
 /** photos in one cluster before it's worth asking */
 export const ATTRACTION_MIN_PHOTOS = 8
@@ -62,6 +64,10 @@ const ALLOWED = new Set(['national_park', 'museum', 'park', 'viewpoint', 'histor
 /** a place that no longer exists: "Arena in Pittsburgh (1961–2010)", "former …", "site of …" */
 export const GONE = /1[5-9]\d\d\s*[–-]\s*(1[5-9]\d\d|20[01]\d|202[0-4])|(former|demolished|destroyed|defunct|closed|site of)/i
 const CELL = 0.008 // degrees latitude ≈ 0.55 mile
+/** photos inside a National Park Service site on one day that make it a visit */
+export const NPS_MIN_PHOTOS = 3
+/** NPS sites carry a negative id where Wikipedia places carry their page id (only used to tell places apart) */
+const npsPageId = (code: string) => -Array.from(code).reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7)
 
 interface Cluster {
   date: string
@@ -72,7 +78,7 @@ function clusters(points: PhotoPoint[], home: Home, start: string, end: string):
   const by = new Map<string, Cluster>()
   for (const p of dropInFlight(points)) {
     if (p.date < start || p.date > end || p.airport) continue
-    if (haversineMiles(home.coords, p) <= HOME_RADIUS_MILES || nearestAirport(p, 2, 2)) continue
+    if (haversineMiles(home.coords, p) <= HOME_RADIUS_MILES * scaleFor(home) || nearestAirport(p, 2, 2)) continue
     const k = Math.cos((p.lat * Math.PI) / 180) || 1
     const key = `${p.date}|${Math.round(p.lat / CELL)}|${Math.round((p.lng * k) / CELL)}`
     const c = by.get(key) ?? { date: p.date, pts: [] }
@@ -88,8 +94,41 @@ function clusters(points: PhotoPoint[], home: Home, start: string, end: string):
  */
 export async function addAttractions(route: PhotoRoute, points: PhotoPoint[], home: Home, maxLookups = 8): Promise<PhotoRoute> {
   const found: { date: string; city: PhotoCity }[] = []
+  // National Park Service sites first (no lookup needed): a few photos inside one on a day
+  const npsDay = new Map<string, { site: NonNullable<ReturnType<typeof npsSiteAt>>; date: string; pts: PhotoPoint[] }>()
+  for (const p of dropInFlight(points)) {
+    if (p.date < route.start || p.date > route.end || p.airport) continue
+    if (haversineMiles(home.coords, p) <= HOME_RADIUS_MILES * scaleFor(home)) continue
+    const site = npsSiteAt(p)
+    if (!site) continue
+    const k = `${p.date}|${site.code}`
+    const e = npsDay.get(k) ?? { site, date: p.date, pts: [] }
+    e.pts.push(p)
+    npsDay.set(k, e)
+  }
+  for (const { site, date, pts } of Array.from(npsDay.values())) {
+    if (pts.length < NPS_MIN_PHOTOS) continue
+    const times = pts.map((p) => p.time).sort()
+    found.push({
+      date,
+      city: {
+        city: site.name,
+        label: site.name,
+        lat: site.lat,
+        lng: site.lng,
+        photos: pts.length,
+        sampleAssetId: pts[Math.floor(pts.length / 2)].assetId,
+        first: times[0],
+        last: times[times.length - 1],
+        attraction: { name: site.name, category: site.kind === 'park' ? 'national_park' : 'historical', pageId: npsPageId(site.code) },
+      },
+    })
+  }
   for (const c of clusters(points, home, route.start, route.end).slice(0, maxLookups)) {
     const at = { lat: c.pts.reduce((s, p) => s + p.lat, 0) / c.pts.length, lng: c.pts.reduce((s, p) => s + p.lng, 0) / c.pts.length }
+    // inside an NPS site already added that day → that's the place
+    const site = npsSiteAt(at)
+    if (site && found.some((f) => f.date === c.date && f.city.attraction?.pageId === npsPageId(site.code))) continue
     let places: Awaited<ReturnType<typeof wikiNearby>> = []
     try {
       places = await wikiNearby(at, 1500, [], { campus: true })

@@ -8,6 +8,7 @@ import { useState } from 'react'
 import { Camera, Check, Loader2, ScanSearch } from 'lucide-react'
 import Dialog from '@/components/ui/Dialog'
 import { api, reportError, streamApi, toast } from '@/lib/client'
+import { dayDate } from '@/lib/domain/dayLabel'
 
 interface Choice {
   iata: string
@@ -34,6 +35,7 @@ interface Check {
   source: Source | null
   photos: number
   suggestions: Suggestion[]
+  dates?: Record<number, string>
 }
 
 export default function PhotoCheck({ tripId, onApplied, variant = 'icon' }: { tripId: string; onApplied: () => void; variant?: 'icon' | 'card' }) {
@@ -94,7 +96,7 @@ export default function PhotoCheck({ tripId, onApplied, variant = 'icon' }: { tr
         { title: 'The whole trip', items: check.suggestions.filter((s) => s.kind === 'dates') },
         ...Array.from(new Set(check.suggestions.filter((s) => s.dayNumber != null).map((s) => s.dayNumber!)))
           .sort((a, b) => a - b)
-          .map((n) => ({ title: `Day ${n}`, items: check.suggestions.filter((s) => s.dayNumber === n) })),
+          .map((n) => ({ title: check.dates?.[n] ? dayDate(check.dates[n]) : `Day ${n}`, items: check.suggestions.filter((s) => s.dayNumber === n) })),
       ].filter((g) => g.items.length)
     : []
 

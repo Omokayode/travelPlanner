@@ -42,8 +42,9 @@ describe('findRuns', () => {
   })
   it('starts and ends at home when no photo says otherwise (assumed)', () => {
     expect(runs[1].from).toMatchObject({ label: 'Homeville, Wisconsin', home: true, assumed: true })
-    // a flight each way (over 600 miles): home airport and the nearest one to Dallas added
-    expect(runs[1].days[0].cities.map((c) => c.city)).toEqual(['Homeville', 'Milwaukee (MKE)', 'Dallas (DAL)', 'Dallas', 'Dallas (DAL)', 'Milwaukee (MKE)', 'Homeville'])
+    // no photo at an airport and no photo time on the home side: nothing says it was a flight (1.13: flights
+    // come from the photos, a flat distance only beyond 900 miles)
+    expect(runs[1].days[0].cities.map((c) => c.city)).toEqual(['Homeville', 'Dallas', 'Homeville'])
   })
   it('nothing near home, and nothing without a home', () => {
     expect(findRuns([pt('2026-05-01', '10:00', NEAR)], HOME, [])).toEqual([])

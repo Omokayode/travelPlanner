@@ -6,6 +6,8 @@ import prisma from '@/lib/db'
 import { immichFetch, type ImmichConfig } from '@/lib/immich'
 import { searchPlaces } from '@/lib/osm'
 import { addDays, cameraName, monthCameraPhotos, photoDay, type PhotoPoint } from '@/lib/domain/photoTrips'
+import { currentHome, homeLine, homesFrom, type HomeAt, type HomeEntry } from '@/lib/domain/homes'
+import { majorCity } from '@/lib/domain/majorPlaces'
 import type { Coordinates } from '@/lib/types'
 
 const PAGE_SIZE = 1000
@@ -66,17 +68,34 @@ export async function photoPoints(cfg: ImmichConfig, from: string, to: string, o
   return out
 }
 
-/** Position of the home city (Settings), looked up through the cached place search; null when not set. */
+/** Every home (Settings → Where you've lived), oldest first, with positions (missing ones looked up through the cached place search). */
+export async function savedHomes(): Promise<HomeEntry[]> {
+  const s = await prisma.appSettings.findUnique({ where: { id: 'singleton' }, select: { homeCity: true, homes: true } })
+  const homes = homesFrom(s?.homes, s?.homeCity)
+  const placed = await Promise.all(
+    homes.map(async (h) => {
+      if (h.coords) return h
+      try {
+        const [r] = await searchPlaces(h.label, 1)
+        return { ...h, coords: r?.coords ?? null }
+      } catch {
+        return h
+      }
+    }),
+  )
+  // the country decides how far counts as a trip (lib/domain/homes isCompactCountry)
+  return placed.map((h) => (h.coords && !h.country ? { ...h, country: majorCity(h.coords, 40)?.country ?? null } : h))
+}
+
+/** The home on each date, for the photo engine; null when no home is set. */
+export async function homeTimeline(): Promise<HomeAt | null> {
+  return homeLine(await savedHomes())
+}
+
+/** Position of the current home; null when not set. */
 export async function homePosition(): Promise<{ label: string; coords: Coordinates } | null> {
-  const s = await prisma.appSettings.findUnique({ where: { id: 'singleton' }, select: { homeCity: true } })
-  const label = s?.homeCity?.trim()
-  if (!label) return null
-  try {
-    const [r] = await searchPlaces(label, 1)
-    return r ? { label, coords: r.coords } : null
-  } catch {
-    return null
-  }
+  const h = currentHome(await savedHomes())
+  return h?.coords ? { label: h.label, coords: h.coords } : null
 }
 
 /** The album whose photos are yours (Settings → Immich Photos); iOS keeps it to photos your own devices took. */

@@ -179,7 +179,7 @@ export default function PhotoTripFinder({ onCreated }: { onCreated: () => void }
                       <input type="checkbox" aria-label={`Create ${names[r.start] || r.name}`} checked={picked.has(r.start)} onChange={() => toggle(r.start)}
                         className="accent-emerald-500 w-4 h-4 mt-1" />
                       {/* eslint-disable-next-line @next/next/no-img-element -- served by our own Immich proxy */}
-                      <img src={`/api/immich/assets/${r.sampleAssetId}/thumbnail`} alt="" loading="lazy" className="w-16 h-16 rounded-lg object-cover bg-ink/5 shrink-0" />
+                      <img src={`/api/immich/assets/${r.sampleAssetId}/small`} alt="" loading="lazy" className="w-16 h-16 rounded-lg object-cover bg-ink/5 shrink-0" />
                       <div className="min-w-0 flex-1 space-y-1">
                         <input className="tp-input py-1 text-sm font-medium" value={names[r.start] ?? r.name} aria-label="Trip name"
                           onChange={(e) => setNames((n) => ({ ...n, [r.start]: e.target.value }))} />

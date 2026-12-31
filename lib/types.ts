@@ -140,6 +140,8 @@ export interface Trip {
   lodgings?: Lodging[]
   /** secret of the read-only share link, if shared */
   shareToken?: string | null
+  /** opens in view mode (no edit buttons); it can still be edited */
+  locked?: boolean
 }
 
 export interface TripStats {

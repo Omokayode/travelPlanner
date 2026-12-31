@@ -1,12 +1,14 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Settings, Car, Fuel, Camera, Plus, Trash2, Check, Loader2, Palette, LogOut, Home } from 'lucide-react'
+import { Settings, Car, Fuel, Camera, Plus, Trash2, Check, Loader2, Palette, LogOut } from 'lucide-react'
 import Navbar, { signOut } from '@/components/Navbar'
 import ThemeSwitch from '@/components/ui/ThemeSwitch'
 import AiSettings from '@/components/settings/AiSettings'
 import MapsSettings, { type MapsPatch, type MapsSettingsValue } from '@/components/settings/MapsSettings'
 import PhotoAlbumField from '@/components/settings/PhotoAlbumField'
+import HomesSettings from '@/components/settings/HomesSettings'
+import type { HomeEntry } from '@/lib/domain/homes'
 import { Vehicle, FuelType } from '@/lib/types'
 import { DEFAULT_FUEL_PRICES, DEFAULT_MPG } from '@/lib/domain/fuel'
 import { invalidateAppSettings } from '@/lib/useAppSettings'
@@ -25,6 +27,7 @@ interface AppSettings {
   gasPriceDiesel?: number | null
   savedVehicles?: Vehicle[]
   homeCity?: string | null
+  homes?: HomeEntry[]
   aiModel?: string | null
   aiArrangeDays?: boolean
 }
@@ -151,21 +154,7 @@ export default function SettingsPage() {
           )}
         </div>
 
-        {/* Home */}
-        <section className="tp-card p-5 space-y-3">
-          <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
-            <Home className="w-4 h-4 text-accent" /> Home city
-          </h2>
-          <input
-            className="tp-input"
-            placeholder="City, State — e.g. Milwaukee, Wisconsin"
-            value={settings.homeCity || ''}
-            onChange={(e) => setSettings((s) => ({ ...s, homeCity: e.target.value }))}
-            onBlur={() => save({ homeCity: settings.homeCity?.trim() || null })}
-            aria-label="Home city"
-          />
-          <p className="text-ink-3 text-xs">Where your trips start from. It isn&apos;t counted as a city visited.</p>
-        </section>
+        <HomesSettings homes={settings.homes ?? []} immich={!!settings.immichConfigured} onSave={(homes) => save({ homes })} />
 
         <AiSettings onSave={(patch) => save(patch)} />
 

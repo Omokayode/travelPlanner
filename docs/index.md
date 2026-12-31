@@ -6,7 +6,7 @@ get from one to the next: drives and walks are routed on the map, flights and tr
 entered. Around that sit fuel and toll costs, lodging, a packing list, a budget with expenses,
 weather, and photos from your own Immich.
 
-**Current version: [1.12.0](releases/1.12.0.md)** · [All release notes](releases/index.md) ·
+**Current version: [1.13.0](releases/1.13.0.md)** · [All release notes](releases/index.md) ·
 [Source on GitHub](https://github.com/Omokayode/travelPlanner)
 
 ## What it does
@@ -27,9 +27,10 @@ weather, and photos from your own Immich.
 
 ## Data
 
-Maps and places from OpenStreetMap contributors and Wikipedia; US cities from
+Maps and places from OpenStreetMap contributors and Wikipedia; cities from
 [GeoNames](https://www.geonames.org/) (CC BY 4.0); airports from [OurAirports](https://ourairports.com/data/)
-(public domain).
+(public domain); National Park Service boundaries from the
+[NPS Land Resources Division](https://public-nps.opendata.arcgis.com/) (public domain).
 
 ## Running it
 

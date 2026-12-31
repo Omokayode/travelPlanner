@@ -9,6 +9,7 @@ import type { Day, Expense, GeoLocation, Lodging, Place, PlaceCategory, Travel }
 import type { DayInput, LocationInput, LodgingInput } from '@/lib/schemas'
 import type { PlannedPlace } from './travel'
 import { visitedCities } from '@/lib/domain/cities'
+import { homeLabelAt, homesFrom } from '@/lib/domain/homes'
 
 type Tx = Prisma.TransactionClient
 
@@ -258,8 +259,8 @@ export async function replaceLodgings(tx: Tx, tripId: string, lodgings: LodgingI
 export async function recomputeVisitedCities(tx: Tx, tripId: string) {
   const [days, settings] = await Promise.all([
     tx.day.findMany({ where: { tripId }, include: dayInclude }),
-    tx.appSettings.findUnique({ where: { id: 'singleton' }, select: { homeCity: true } }),
+    tx.appSettings.findUnique({ where: { id: 'singleton' }, select: { homeCity: true, homes: true } }),
   ])
-  const cities = visitedCities(days.map(toDay), settings?.homeCity)
+  const cities = visitedCities(days.map(toDay), homeLabelAt(homesFrom(settings?.homes, settings?.homeCity)))
   await tx.trip.update({ where: { id: tripId }, data: { visitedCities: cities } })
 }

@@ -229,7 +229,7 @@ export default function Planner({ ai, aiModel, homeCity, vehicles, withAi, onCan
           <ol className="space-y-4">
             {draft.days.map((d) => (
               <li key={d.dayNumber} className="tp-card">
-                <div className="text-xs text-ink-3">Day {d.dayNumber} · {format(parseISO(d.date), 'EEE, MMM d')}</div>
+                <div className="text-xs text-ink-3">{format(parseISO(d.date), 'EEE, MMM d')}</div>
                 <div className="font-semibold text-ink mb-2">{d.title}</div>
                 <ol className="space-y-1">
                   {d.places.map((p, i) => (
