@@ -10,7 +10,6 @@ import Link from 'next/link'
 import { Globe2, Landmark, Flag, Trees, Building2, ChevronDown, Route } from 'lucide-react'
 import clsx from 'clsx'
 import Navbar from '@/components/Navbar'
-import PhotoPlacesCard from '@/components/PhotoPlacesCard'
 import { api, reportError } from '@/lib/client'
 import { photoPlacesOn, statesLabel } from '@/lib/domain/regions'
 import type { Layers, MapPark, MapPlace, MapSight, MapTrip } from '@/components/WorldMap'
@@ -27,7 +26,6 @@ type Park = MapPark & { state?: string; country?: string; first: string; last?: 
 interface StateRow {
   name: string
   country: string
-  counted: boolean
   days: number
   visits: number
   first: string | null
@@ -50,7 +48,6 @@ interface MapData {
   parks: Park[]
   states: StateRow[]
   countries: CountryRow[]
-  stateCountries: string[]
   totals: { trips: number; miles: number; milesDriven: number; milesFlown: number; cities: number; states: number; countries: number; parks: number; monuments: number; sights: number }
 }
 
@@ -72,9 +69,14 @@ export default function MapPage() {
   const [sort, setSort] = useState<Sort>('visits')
   const [focus, setFocus] = useState<[number, number][] | null>(null)
   const [layers, setLayers] = useState<Layers>({ places: true, parks: true, sights: false, stops: false, lodgings: false, routes: true })
+  // places from photos: scanned and managed in Settings → Where I've been; here only a line about them
+  const [photoNote, setPhotoNote] = useState<{ scanned: boolean; count: number; on: boolean } | null>(null)
 
   const load = useCallback(() => {
     api<MapData>(`/api/map${photoPlacesOn() ? '' : '?photos=0'}`).then(setData).catch((e) => reportError(e, 'Could not load the map'))
+    api<{ scannedTo: string | null; cities: number; parks: number }>('/api/photo-places')
+      .then((p) => setPhotoNote({ scanned: !!p.scannedTo, count: p.cities + p.parks, on: photoPlacesOn() }))
+      .catch(() => setPhotoNote(null))
   }, [])
   useEffect(() => load(), [load])
 
@@ -102,7 +104,7 @@ export default function MapPage() {
     const sights = keep(data.sights)
     const totals = year
       ? {
-          states: states.filter((s) => s.counted).length,
+          states: states.length,
           cities: places.length,
           parks: parks.filter((p) => p.kind === 'park').length,
           monuments: parks.filter((p) => p.kind === 'monument').length,
@@ -123,7 +125,13 @@ export default function MapPage() {
         ? a.kind === 'park' ? -1 : 1
         : sort === 'first' ? byFirst(a.first, b.first) : sort === 'visits' ? b.trips.length - a.trips.length || a.name.localeCompare(b.name) : a.name.localeCompare(b.name),
     )
-    return { states: view.states.filter((s) => s.counted).sort(cmp), countries: [...view.countries].sort(cmp), parks }
+    // every state, grouped by country: the US first, then the countries with most days; sorted inside each
+    const groups = new Map<string, StateRow[]>()
+    for (const st of view.states) groups.set(st.country || 'Other', [...(groups.get(st.country || 'Other') ?? []), st])
+    const stateGroups = Array.from(groups.entries())
+      .map(([country, rows]) => ({ country, rows: rows.sort(cmp), days: rows.reduce((n, r) => n + r.days, 0) }))
+      .sort((a, b) => (a.country === 'United States' ? -1 : b.country === 'United States' ? 1 : b.days - a.days || a.country.localeCompare(b.country)))
+    return { states: stateGroups.flatMap((g) => g.rows), stateGroups, countries: [...view.countries].sort(cmp), parks }
   }, [view, sort])
 
   const toggle = (k: keyof Layers) => setLayers((l) => ({ ...l, [k]: !l[k] }))
@@ -138,6 +146,7 @@ export default function MapPage() {
   }
 
   const t = view?.totals
+  const usStates = view?.states.filter((s) => s.country === 'United States').length ?? 0
   const stat = (v: number | undefined) => (v == null ? <span className="skeleton inline-block w-10 h-6" /> : v.toLocaleString())
   const tripLinks = (refs: TripRef[]) =>
     Array.from(new Map(refs.map((tr) => [tr.id, tr])).values()).map((tr, i) => (
@@ -181,7 +190,12 @@ export default function MapPage() {
           {/* the numbers */}
           <div className="grid grid-cols-2 gap-2">
             {[
-              { icon: Landmark, label: statesLabel(t?.states ?? 0, data?.stateCountries), value: t?.states },
+              {
+                icon: Landmark,
+                label: t?.states === 1 ? 'state' : 'states',
+                value: t?.states,
+                sub: usStates && usStates !== t?.states ? `${usStates} ${statesLabel(usStates, 'United States')}` : undefined,
+              },
               { icon: Building2, label: t?.cities === 1 ? 'city' : 'cities', value: t?.cities },
               { icon: Trees, label: t?.parks === 1 ? 'national park' : 'national parks', value: t?.parks, sub: t?.monuments ? `+ ${t.monuments} monument${t.monuments === 1 ? '' : 's'} & sites` : undefined },
               { icon: Flag, label: t?.countries === 1 ? 'country' : 'countries', value: t?.countries },
@@ -200,7 +214,18 @@ export default function MapPage() {
             </p>
           )}
 
-          <PhotoPlacesCard onChanged={load} />
+          {photoNote && (
+            <p className="text-xs text-ink-3 -mt-3">
+              📷{' '}
+              {!photoNote.scanned ? (
+                <>Find more places in your photos — <Link href="/settings#been" className="text-accent hover:underline">Settings</Link></>
+              ) : photoNote.on ? (
+                <>{photoNote.count.toLocaleString()} places from your photos count (<Link href="/settings#been" className="text-accent hover:underline">Settings</Link>)</>
+              ) : (
+                <>Places from your photos are off (<Link href="/settings#been" className="text-accent hover:underline">Settings</Link>)</>
+              )}
+            </p>
+          )}
 
           {/* by year */}
           {years.length > 1 && (
@@ -257,17 +282,22 @@ export default function MapPage() {
 
             <ul className="divide-y divide-line border-y border-line">
               {tab === 'states' &&
-                sorted?.states.map((s) => {
+                sorted?.states.map((s, i, all) => {
                   const key = `s|${s.country}|${s.name}`
+                  const heading = i === 0 || all[i - 1].country !== s.country
                   const isOpen = open === key
                   const bits = [plural(s.cities.length, 'city', 'cities'), plural(s.parks.length, 'park', 'parks'), plural(s.sights.length, 'sight', 'sights')].filter(Boolean)
                   return (
                     <li key={key}>
+                      {heading && (sorted.stateGroups.length > 1) && (
+                        <div className="pt-2 pb-1 text-[11px] uppercase tracking-wide text-ink-4">
+                          {s.country || 'Other'} · {sorted.stateGroups.find((g) => g.country === (s.country || 'Other'))?.rows.length}
+                        </div>
+                      )}
                       <button type="button" onClick={() => pick(key, [...s.cities, ...s.sights, ...s.parks])} aria-expanded={isOpen} className="w-full flex items-center gap-2 py-2 text-left hover:text-accent">
                         <ChevronDown className={clsx('w-4 h-4 text-ink-4 shrink-0 transition-transform', !isOpen && '-rotate-90')} />
                         <span className="flex-1 min-w-0">
                           <span className="text-sm font-medium text-ink">{s.name}</span>
-                          {s.country && s.country !== 'United States' && <span className="text-xs text-ink-4">, {s.country}</span>}
                           <span className="block text-xs text-ink-3">{bits.join(' · ') || 'passed through'}</span>
                         </span>
                         {s.days > 0 && <span className="text-xs text-ink-3 tabular-nums">{s.days}d</span>}
@@ -336,7 +366,7 @@ export default function MapPage() {
                   </li>
                 ))}
 
-              {data && tab === 'states' && sorted?.states.length === 0 && <li className="py-3 text-sm text-ink-3">No states yet in {data.stateCountries.join(', ')} (Settings → Where I’ve been).</li>}
+              {data && tab === 'states' && sorted?.states.length === 0 && <li className="py-3 text-sm text-ink-3">No states yet.</li>}
               {data && tab === 'parks' && sorted?.parks.length === 0 && <li className="py-3 text-sm text-ink-3">No National Park Service sites yet.</li>}
               {!data && [0, 1, 2, 3].map((i) => <li key={i} className="skeleton h-10 my-1" />)}
             </ul>

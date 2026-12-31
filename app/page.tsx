@@ -13,7 +13,7 @@ import { tripStats, tripStatus, type TripStatus } from '@/lib/domain/trip'
 import { todayLocal } from '@/lib/domain/dates'
 import { api, reportError } from '@/lib/client'
 import { useAppSettings } from '@/lib/useAppSettings'
-import { photoPlacesOn, statesLabel } from '@/lib/domain/regions'
+import { DASH_COUNTRY_KEY, photoPlacesOn, statesLabel } from '@/lib/domain/regions'
 
 /** Past trips shown as full cards; older ones are short rows. */
 const RECENT = 3
@@ -28,19 +28,37 @@ interface BeenTotals {
   milesDriven: number
 }
 
+interface CountryTotals {
+  name: string
+  states: number
+  cities: number
+  parks: number
+  monuments: number
+}
+
 export default function HomePage() {
   const [trips, setTrips] = useState<Trip[]>([])
   const [loading, setLoading] = useState(true)
   const [reload, setReload] = useState(0)
   const [been, setBeen] = useState<BeenTotals | null>(null)
-  const [stateCountries, setStateCountries] = useState<string[]>()
+  const [byCountry, setByCountry] = useState<CountryTotals[]>([])
+  // the numbers for one country or all ('' = all); the US first time, then what you picked last
+  const [country, setCountry] = useState<string | null>(null)
   const settings = useAppSettings()
 
   useEffect(() => {
-    api<{ totals: BeenTotals; stateCountries: string[] }>(`/api/map?summary=1${photoPlacesOn() ? '' : '&photos=0'}`)
+    api<{ totals: BeenTotals; byCountry: CountryTotals[] }>(`/api/map?summary=1${photoPlacesOn() ? '' : '&photos=0'}`)
       .then((d) => {
         setBeen(d.totals)
-        setStateCountries(d.stateCountries)
+        setByCountry(d.byCountry)
+        let saved: string | null = null
+        try {
+          saved = localStorage.getItem(DASH_COUNTRY_KEY)
+        } catch {
+          /* private mode */
+        }
+        const names = d.byCountry.map((c) => c.name)
+        setCountry(saved !== null && (saved === '' || names.includes(saved)) ? saved : names.includes('United States') ? 'United States' : '')
       })
       .catch(() => setBeen(null))
   }, [reload])
@@ -126,12 +144,32 @@ export default function HomePage() {
             </div>
           </div>
 
-          {been && (been.cities > 0 || been.states > 0) && (
-            <Link href="/map" className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 mb-8 group" aria-label="Open Where I've been">
+          {been && (been.cities > 0 || been.states > 0) && (() => {
+            const one = country ? byCountry.find((c) => c.name === country) : undefined
+            const n = one ?? been
+            const pickCountry = (v: string) => {
+              setCountry(v)
+              try {
+                localStorage.setItem(DASH_COUNTRY_KEY, v)
+              } catch {
+                /* this visit only */
+              }
+            }
+            return (
+            <div className="mb-8">
+            {byCountry.length > 1 && (
+              <div className="flex justify-end mb-2">
+                <select className="tp-input py-1 text-xs w-auto" value={country ?? ''} onChange={(e) => pickCountry(e.target.value)} aria-label="Show numbers for">
+                  <option value="">All countries</option>
+                  {byCountry.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+                </select>
+              </div>
+            )}
+            <Link href="/map" className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 group" aria-label="Open Where I've been">
               {[
-                { icon: Landmark, value: been.states, label: statesLabel(been.states, stateCountries) },
-                { icon: Building2, value: been.cities, label: been.cities === 1 ? 'city' : 'cities' },
-                { icon: Trees, value: been.parks, label: been.parks === 1 ? 'national park' : 'national parks', sub: been.monuments ? `+ ${been.monuments} monument${been.monuments === 1 ? '' : 's'} & sites` : undefined },
+                { icon: Landmark, value: n.states, label: statesLabel(n.states, country) },
+                { icon: Building2, value: n.cities, label: n.cities === 1 ? 'city' : 'cities' },
+                { icon: Trees, value: n.parks, label: n.parks === 1 ? 'national park' : 'national parks', sub: n.monuments ? `+ ${n.monuments} monument${n.monuments === 1 ? '' : 's'} & sites` : undefined },
                 { icon: Flag, value: been.countries, label: been.countries === 1 ? 'country' : 'countries' },
               ].map((s) => (
                 <div key={s.label} className="tp-card p-3 sm:p-4 group-hover:border-emerald-500/30 transition-colors">
@@ -145,7 +183,9 @@ export default function HomePage() {
  {been.milesDriven.toLocaleString()} miles driven · <span className="text-accent group-hover:underline">Where I&apos;ve been →</span>
               </p>
             </Link>
-          )}
+            </div>
+            )
+          })()}
 
           {loading ? (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">

@@ -10,11 +10,14 @@ const US_STATES = new Set([
 ])
 const US_NAMES = new Set(['us', 'usa', 'u.s.', 'u.s.a.', 'united states', 'united states of america'])
 
-/** "US states" when only the US's states count (Settings → stateCountries), else "states". */
-export function statesLabel(n: number, countries: string[] | undefined): string {
+/** "US states" for the US, "states" otherwise (the dashboard's country filter, Where I've been). */
+export function statesLabel(n: number, country?: string | null): string {
   const word = n === 1 ? 'state' : 'states'
-  return countries && countries.length === 1 && countries[0] === 'United States' ? `US ${word}` : word
+  return country === 'United States' ? `US ${word}` : word
 }
+
+/** The dashboard's country filter ('' = all countries), remembered in this browser. */
+export const DASH_COUNTRY_KEY = 'tp-dash-country'
 
 /** Places from the photo library count on the pages (switch remembered in this browser). */
 export const PHOTO_PLACES_KEY = 'tp-photo-places'

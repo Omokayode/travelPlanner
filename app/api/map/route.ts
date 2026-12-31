@@ -6,8 +6,8 @@
 //   states    per state/region: its cities, sights and National Park Service sites, most visited first
 //   parks     NPS sites you've been to (lib/domain/nps.ts: a place inside one; kind park / monument)
 //   countries per country: its states/regions, cities and parks
-//   totals    trips, miles (all), milesDriven, milesFlown, cities, states (only in the countries chosen in
-//             Settings → stateCountries, default the US), countries, parks, monuments, sights
+//   totals    trips, miles (all), milesDriven, milesFlown, cities, states (every country), countries,
+//             parks, monuments, sights; byCountry: the same counts per country (the dashboard's filter)
 // "Been" counts only days marked as visited. ?summary=1 → totals only (the dashboard).
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/db'
@@ -60,6 +60,7 @@ interface CityAcc {
   /** only from the photo library: its days there and first/last day */
   source?: 'photos'
   photoDays?: number
+  photoVisits?: number
   first?: string
   last?: string
 }
@@ -89,9 +90,6 @@ interface ParkAcc {
   last?: string
 }
 
-/** Countries whose states count when nothing is chosen (Settings → stateCountries). */
-const DEFAULT_STATE_COUNTRIES = ['United States']
-
 const addTrip = (list: TripRef[], t: TripRef) => {
   if (!list.some((x) => x.id === t.id)) list.push(t)
 }
@@ -101,11 +99,10 @@ export const GET = handler(async (req: NextRequest) => {
   const withPhotos = req.nextUrl.searchParams.get('photos') !== '0'
   const [trips, settings, photoPlaces, homes] = await Promise.all([
     prisma.trip.findMany({ orderBy: { startDate: 'asc' }, include: tripInclude }),
-    prisma.appSettings.findUnique({ where: { id: 'singleton' }, select: { homeCity: true, homes: true, stateCountries: true } }),
+    prisma.appSettings.findUnique({ where: { id: 'singleton' }, select: { homeCity: true, homes: true } }),
     withPhotos ? prisma.photoPlace.findMany() : Promise.resolve([]),
     savedHomes().catch(() => []),
   ])
-  const stateCountries = Array.isArray(settings?.stateCountries) && settings.stateCountries.length ? (settings.stateCountries as string[]) : DEFAULT_STATE_COUNTRIES
   const homeOn = homeLabelAt(homesFrom(settings?.homes, settings?.homeCity))
 
   const cities = new Map<string, CityAcc>()
@@ -241,16 +238,16 @@ export const GET = handler(async (req: NextRequest) => {
       if (!parks.has(code)) parks.set(code, { code, name: r.name, kind: r.parkKind === 'monument' ? 'monument' : 'park', state: reg.state, country: reg.country, lat: r.lat, lng: r.lng, first: isoDate(r.firstDate), last: isoDate(r.lastDate), trips: [], source: 'photos' })
     } else {
       if (Array.from(cities.values()).some((c) => sameCity(c, r))) continue
-      cities.set(r.key, { name: r.name, state: reg.state, country: reg.country, lat: r.lat, lng: r.lng, trips: [], dayNumbers: new Map(), source: 'photos', photoDays: r.days, first: isoDate(r.firstDate), last: isoDate(r.lastDate) })
+      cities.set(r.key, { name: r.name, state: reg.state, country: reg.country, lat: r.lat, lng: r.lng, trips: [], dayNumbers: new Map(), source: 'photos', photoDays: r.days, photoVisits: Math.max(r.visits, 1), first: isoDate(r.firstDate), last: isoDate(r.lastDate) })
     }
     if (reg.state) states.add(`${reg.country || ''}|${reg.state}`)
     if (reg.country) countries.add(reg.country)
   }
 
   const places = Array.from(cities.values())
-    .map(({ dayNumbers, photoDays, ...p }) => {
+    .map(({ dayNumbers, photoDays, photoVisits, ...p }) => {
       const runs = Array.from(dayNumbers.values(), (n) => Array.from(n))
-      return { ...p, visits: runs.reduce((sum, n) => sum + countStays(n), 0), days: runs.reduce((sum, n) => sum + n.length, 0) || photoDays || 0 }
+      return { ...p, visits: runs.reduce((sum, n) => sum + countStays(n), 0) || photoVisits || 0, days: runs.reduce((sum, n) => sum + n.length, 0) || photoDays || 0 }
     })
     .sort((a, b) => b.visits - a.visits || b.days - a.days)
   const parkList = Array.from(parks.values()).sort((a, b) => a.first.localeCompare(b.first))
@@ -266,23 +263,45 @@ export const GET = handler(async (req: NextRequest) => {
     milesFlown: Math.round(milesFlown),
     places: places.length,
     cities: places.length,
-    states: Array.from(states).filter((k) => stateCountries.includes(k.split('|')[0])).length,
+    states: states.size,
     countries: countries.size,
     parks: parkList.filter((p) => p.kind === 'park').length,
     monuments: parkList.filter((p) => p.kind === 'monument').length,
     sights: sightList.length,
   }
-  if (summary) return NextResponse.json({ totals, stateCountries })
+  // the same counts per country (dashboard: United States / all / any country)
+  const perCountry = new Map<string, { name: string; states: number; cities: number; parks: number; monuments: number }>()
+  const pc = (name?: string) => {
+    const k = name?.trim()
+    if (!k) return null
+    let c = perCountry.get(k)
+    if (!c) perCountry.set(k, (c = { name: k, states: 0, cities: 0, parks: 0, monuments: 0 }))
+    return c
+  }
+  for (const k of Array.from(states)) {
+    const c = pc(k.split('|')[0])
+    if (c) c.states++
+  }
+  for (const pl of places) {
+    const c = pc(pl.country)
+    if (c) c.cities++
+  }
+  for (const pk of parkList) {
+    const c = pc(pk.country)
+    if (c) c[pk.kind === 'park' ? 'parks' : 'monuments']++
+  }
+  const countryTotals = Array.from(perCountry.values()).sort((a, b) => (a.name === 'United States' ? -1 : b.name === 'United States' ? 1 : b.cities - a.cities || a.name.localeCompare(b.name)))
+  if (summary) return NextResponse.json({ totals, byCountry: countryTotals })
 
   // per state/region: cities, sights, parks — most visited first
-  type StateRow = { name: string; country: string; counted: boolean; days: number; visits: number; first: string | null; cities: typeof places; sights: typeof sightList; parks: typeof parkList }
+  type StateRow = { name: string; country: string; days: number; visits: number; first: string | null; cities: typeof places; sights: typeof sightList; parks: typeof parkList }
   const byState = new Map<string, StateRow>()
   const bucket = (state?: string, country?: string) => {
     if (!state?.trim()) return null
     const k = `${country?.trim() || ''}|${state.trim()}`
     if (!states.has(k)) return null
     let b = byState.get(k)
-    if (!b) byState.set(k, (b = { name: state.trim(), country: country?.trim() || '', counted: stateCountries.includes(country?.trim() || ''), days: 0, visits: 0, first: null, cities: [], sights: [], parks: [] }))
+    if (!b) byState.set(k, (b = { name: state.trim(), country: country?.trim() || '', days: 0, visits: 0, first: null, cities: [], sights: [], parks: [] }))
     return b
   }
   for (const c of places) {
@@ -335,7 +354,7 @@ export const GET = handler(async (req: NextRequest) => {
     parks: parkList,
     states: stateRows.sort((a, b) => b.days - a.days || b.cities.length - a.cities.length || a.name.localeCompare(b.name)),
     countries: Array.from(byCountry.values()).sort((a, b) => b.days - a.days || b.cities.length - a.cities.length || a.name.localeCompare(b.name)),
-    stateCountries,
+    byCountry: countryTotals,
     totals,
   })
 })
