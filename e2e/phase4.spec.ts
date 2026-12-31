@@ -18,7 +18,8 @@ const localToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Ame
 async function makeTrip(page: Page, opts: { date?: string; legs?: number } = {}) {
   const id = `e2e${Date.now()}${Math.floor(Math.random() * 1000)}`
   const name = `E2E trip ${Math.random().toString(36).slice(2, 8)}` // must not contain the id
-  const date = opts.date || '2026-12-01'
+  // in the future by default: past trips open as a summary (1.17)
+  const date = opts.date || '2031-12-01'
   // Chicago → Milwaukee → Madison, typed-in travel so the test never waits for the router
   const places = [
     { id: `${id}p0`, name: 'Chicago', category: 'city', location: place('Chicago', 41.9, -87.6) },
@@ -102,7 +103,8 @@ test('world map shows trips and totals', async ({ page }) => {
   const trip = await makeTrip(page)
   await page.goto('/map')
   await expect(page.getByRole('heading', { name: /Where I.ve been/ })).toBeVisible()
-  await expect(page.getByRole('link', { name: new RegExp(trip.name) })).toBeVisible()
+  // places first since 1.13 (trips are no longer listed): the numbers and the map with the trip's route
+  await expect(page.getByText(/miles driven/)).toBeVisible()
   await expect(page.locator('.leaflet-container')).toBeVisible()
   await expect(page.locator('path.leaflet-interactive').first()).toBeAttached()
   await page.request.delete(`/api/trips/${trip.id}`)
@@ -128,7 +130,7 @@ test('places: reorder, and the trip page shows each day with its places', async 
   await signIn(page)
   const trip = await makeTrip(page)
   await page.goto(`/trips/${trip.id}`)
-  await expect(page.getByRole('heading', { name: 'Tuesday, December 1st' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /^Mon, Dec 1\b/ })).toBeVisible()
   await expect(page.locator(`#place-${trip.id}p1`)).toContainText('Milwaukee')
   await page.getByRole('button', { name: 'Move down', exact: true }).first().click()
   await expect

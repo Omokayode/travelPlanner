@@ -24,7 +24,7 @@ test('plan by cities: route → days with places → trip', async ({ page }) => 
   await page.goto('/trips/new')
   await page.getByRole('button', { name: /Plan by cities/ }).click()
   await page.getByLabel('Trip name').fill('E2E planned trip')
-  await page.getByLabel('Start date').fill('2026-12-18')
+  await page.getByLabel('Start date').fill('2031-12-19')
   await pickCity(page, page.getByPlaceholder('Where do you start? (city)'), 'Milwaukee, Wisconsin')
   await pickCity(page, page.getByPlaceholder('City you sleep in'), 'Chicago, Illinois')
   await expect(page.getByText('2 nights → 3 days')).toBeVisible()
@@ -39,13 +39,13 @@ test('plan by cities: route → days with places → trip', async ({ page }) => 
   await expect(page.getByRole('heading', { name: 'Where to stay' })).toBeVisible()
   const firstHotel = page.getByRole('radio', { name: /^Stay at / }).first()
   await expect(firstHotel).toBeVisible()
-  await expect(page.getByRole('link', { name: /Check prices/ }).first()).toHaveAttribute('href', /checkin=2026-12-18.*checkout=2026-12-20|checkout=2026-12-20.*checkin=2026-12-18/)
-  await expect(page.getByRole('link', { name: 'Airbnb' }).first()).toHaveAttribute('href', /airbnb\.com\/s\/Chicago--IL\/homes\?checkin=2026-12-18&checkout=2026-12-20/)
+  await expect(page.getByRole('link', { name: /Check prices/ }).first()).toHaveAttribute('href', /checkin=2031-12-19.*checkout=2031-12-21|checkout=2031-12-21.*checkin=2031-12-19/)
+  await expect(page.getByRole('link', { name: 'Airbnb' }).first()).toHaveAttribute('href', /airbnb\.com\/s\/Chicago--IL\/homes\?checkin=2031-12-19&checkout=2031-12-21/)
   await firstHotel.check()
 
   await page.getByRole('button', { name: 'Create trip' }).click()
   await expect(page).toHaveURL(/\/trips\/[^/#]+$/, { timeout: 120_000 })
-  await expect(page.getByRole('heading', { name: 'Friday, December 18th' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /^Fri, Dec 19\b/ })).toBeVisible()
   const tripId = page.url().split('/trips/')[1]
   const trip = await (await page.request.get(`/api/trips/${tripId}`)).json()
   expect(trip.days).toHaveLength(3)
@@ -55,7 +55,7 @@ test('plan by cities: route → days with places → trip', async ({ page }) => 
   expect(trip.days[2].places.at(-1).name).toMatch(/Milwaukee/)
   // the chosen hotel became the lodging for both Chicago nights
   expect(trip.lodgings).toHaveLength(1)
-  expect([trip.lodgings[0].checkIn, trip.lodgings[0].checkOut]).toEqual(['2026-12-18', '2026-12-20'])
+  expect([trip.lodgings[0].checkIn, trip.lodgings[0].checkOut]).toEqual(['2031-12-19', '2031-12-21'])
 
   // open the day in Google / Apple Maps
   await expect(page.getByRole('link', { name: /^Google Maps/ }).first()).toHaveAttribute('href', /google\.com\/maps\/dir\/\?api=1/)
