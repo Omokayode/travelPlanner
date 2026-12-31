@@ -36,7 +36,9 @@ interface Props {
   readOnly?: boolean
 }
 
-// Optional per-trip album filter, remembered in this browser. '' = all photos from those dates.
+// Optional per-trip filter, remembered in this browser: '' = all photos from those dates, MINE = your
+// photos (Settings → Your photos: albums and phones by date), else one album's id.
+const MINE = 'mine'
 const ALBUM_KEY = (tripId: string) => `immich_album_${tripId}`
 
 function readSavedAlbum(tripId: string): string {
@@ -82,7 +84,7 @@ export default function ImmichPanel({ tripId, dayDate, startDate, endDate, onPla
       .then((list: Album[]) => {
         setAlbums(list)
         const saved = readSavedAlbum(tripId)
-        if (saved && list.some((a) => a.id === saved)) setAlbumId(saved)
+        if (saved && (saved === MINE || list.some((a) => a.id === saved))) setAlbumId(saved)
       })
       .catch(() => setAlbums([]))
   }, [configured, tripId])
@@ -93,7 +95,8 @@ export default function ImmichPanel({ tripId, dayDate, startDate, endDate, onPla
     setError('')
     try {
       const q = new URLSearchParams({ action: 'assets', from, to })
-      if (albumId) q.set('albumId', albumId)
+      if (albumId === MINE) q.set('mine', '1')
+      else if (albumId) q.set('albumId', albumId)
       const res = await fetch(`/api/immich?${q}`)
       const data = await res.json()
       if (!res.ok) {
@@ -157,6 +160,7 @@ export default function ImmichPanel({ tripId, dayDate, startDate, endDate, onPla
               aria-label="Limit to an album"
             >
               <option value="">All photos</option>
+              <option value={MINE}>Your photos</option>
               {albums.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.albumName} ({a.assetCount})
@@ -185,7 +189,7 @@ export default function ImmichPanel({ tripId, dayDate, startDate, endDate, onPla
           <ImageOff className="w-8 h-8 mx-auto mb-2 opacity-30" />
           <div className="text-sm">
             No photos from {range}
-            {albumId ? ' in this album' : ''}
+            {albumId === MINE ? ' that are yours (Settings → Your photos)' : albumId ? ' in this album' : ''}
           </div>
         </div>
       )}

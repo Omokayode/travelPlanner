@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getImmichConfig, immichFetch, immichJson, ImmichError, UUID_RE } from '@/lib/immich'
+import { ownPhotos } from '@/lib/server/photoTrips'
+import { cameraName } from '@/lib/domain/photoTrips'
 
 // Immich proxy. Server URL and API key come only from the server (env or Settings);
 // image URLs point at /api/immich/assets/... so the key is never sent to the browser.
 //
 //   ?action=ping                                  -> { ok, albums }   (Settings "Test connection")
 //   ?action=albums                                -> album list
-//   ?action=assets&from=YYYY-MM-DD&to=YYYY-MM-DD[&albumId=uuid]
-//                                                 -> photos taken on those days (local time)
+//   ?action=assets&from=YYYY-MM-DD&to=YYYY-MM-DD[&albumId=uuid | &mine=1]
+//                                                 -> photos taken on those days (local time); mine=1:
+//                                                    only yours (Settings → Your photos)
 //
 // Immich 2+/3 no longer returns an album's photos from GET /albums/{id}; photos are found with
 // POST /search/metadata (by date, optionally limited to albums).
@@ -32,7 +35,7 @@ interface ImmichAsset {
   fileCreatedAt?: string
   localDateTime?: string
   isTrashed?: boolean
-  exifInfo?: { city?: string | null; latitude?: number | null; longitude?: number | null; description?: string | null }
+  exifInfo?: { city?: string | null; latitude?: number | null; longitude?: number | null; description?: string | null; make?: string | null; model?: string | null }
 }
 interface SearchResponse {
   assets: { items: ImmichAsset[]; nextPage: string | null }
@@ -89,6 +92,7 @@ export async function GET(req: NextRequest) {
       const from = searchParams.get('from') || ''
       const to = searchParams.get('to') || from
       const albumId = searchParams.get('albumId') || ''
+      const mine = searchParams.get('mine') === '1'
       if (!DATE_RE.test(from) || !DATE_RE.test(to) || to < from) {
         return NextResponse.json({ error: 'from/to must be YYYY-MM-DD dates' }, { status: 400 })
       }
@@ -103,7 +107,7 @@ export async function GET(req: NextRequest) {
         order: 'asc',
         size: PAGE_SIZE,
       }
-      if (albumId) body.albumIds = [albumId]
+      if (albumId && !mine) body.albumIds = [albumId]
 
       const items: ImmichAsset[] = []
       let page: string | null = '1'
@@ -118,14 +122,14 @@ export async function GET(req: NextRequest) {
         page = data.assets?.nextPage ?? null
       }
 
-      const photos = items
-        .filter((a) => !a.isTrashed)
-        .map(view)
-        .filter((a) => {
-          const d = (a.takenAt || '').slice(0, 10)
-          return d >= from && d <= to
-        })
-      return NextResponse.json(photos)
+      const inRange = items.filter((a) => {
+        const d = (a.localDateTime || a.fileCreatedAt || '').slice(0, 10)
+        return !a.isTrashed && d >= from && d <= to
+      })
+      if (!mine) return NextResponse.json(inRange.map(view))
+      const marked = inRange.map((a) => ({ a, assetId: a.id, date: (a.localDateTime || a.fileCreatedAt || '').slice(0, 10), camera: cameraName(a.exifInfo?.make, a.exifInfo?.model) }))
+      const own = new Set((await ownPhotos(cfg, marked, from, to)).points.map((p) => p.assetId))
+      return NextResponse.json(marked.filter((m) => own.has(m.assetId)).map((m) => view(m.a)))
     }
 
     return NextResponse.json({ error: 'Unknown action' }, { status: 400 })

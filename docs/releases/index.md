@@ -6,6 +6,7 @@ anything to do when upgrading (database changes run by themselves when the conta
 
 | Version | Date | Highlights |
 |---|---|---|
+| [1.13.1](1.13.1.md) | 2026-12-31 | Which photos are yours: albums and phones by date; a trip's photos can show only yours |
 | [1.13.0](1.13.0.md) | 2026-12-31 | Where you've lived, photo trips worldwide, places-first Where I've been and dashboard, National Parks, lock a trip, faster photos |
 | [1.12.0](1.12.0.md) | 2026-12-30 | Check with photos on any trip, New trip from my photos, choose cover photos |
 | [1.11.3](1.11.3.md) | 2026-12-30 | Curved flights, real airports, estimated flight prices, paste a confirmation email |

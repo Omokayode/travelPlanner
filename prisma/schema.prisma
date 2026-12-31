@@ -91,6 +91,8 @@ model AppSettings {
   hotelPreference String?
   /// trips from photos use only photos in this Immich album; null = "Captured by Me", "" = none (phone rule)
   photoAlbum      String?
+  /// which photos are yours: [{kind: album|camera, name, from, to}] (lib/domain/photoRules.ts); null = photoAlbum from the day it really begins
+  photoRules      Json?
   /// default flight ticket {base, perMile} in dollars (lib/domain/fares.ts); null = built-in
   flightFare      Json?
   updatedAt       DateTime @updatedAt

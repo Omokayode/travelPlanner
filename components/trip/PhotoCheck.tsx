@@ -26,9 +26,9 @@ interface Suggestion {
   choice?: string
 }
 interface Source {
-  album: string | null
-  albumFrom: string | null
-  missingAlbum?: string
+  /** the rules in words (Settings → Your photos) */
+  text: string
+  missingAlbums: string[]
   phoneRule: boolean
 }
 interface Check {
@@ -127,7 +127,7 @@ export default function PhotoCheck({ tripId, onApplied, variant = 'icon' }: { tr
               <p className="text-xs text-ink-3" role="note">
                 <Camera className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />
                 {check.source
-                  ? `${check.photos.toLocaleString()} of your photos from these days (${check.source.album ? `“${check.source.album}” album` : 'the phone that took the most photos each month'}). Nothing is deleted; untick anything you don’t want.`
+                  ? `${check.photos.toLocaleString()} of your photos from these days. ${check.source.text} Nothing is deleted; untick anything you don’t want.`
                   : 'Immich isn’t set up, so only flights and airports are checked.'}
               </p>
               {groups.length === 0 && <p className="text-sm text-ink-2">Nothing to change — the trip matches your photos.</p>}
