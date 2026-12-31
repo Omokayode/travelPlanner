@@ -1,16 +1,15 @@
-site_name: Trip by JKBLabs
+site_name: Travel Planner
 site_description: Self-hosted trip planner — release notes and docs
 site_url: https://omokayode.github.io/travelPlanner/
 repo_url: https://github.com/Omokayode/travelPlanner
 repo_name: Omokayode/travelPlanner
 edit_uri: edit/main/docs/
-copyright: Trip by JKBLabs
+copyright: Travel Planner by JKBLabs
 
 theme:
   name: material
-  icon:
-    logo: material/compass-outline
-  favicon: assets/favicon-32x32.png
+  logo: assets/icon.svg
+  favicon: assets/icon.svg
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
@@ -41,6 +40,7 @@ nav:
   - Home: index.md
   - Release notes:
       - releases/index.md
+      - "1.18.0": releases/1.18.0.md
       - "1.17.0": releases/1.17.0.md
       - "1.16.1": releases/1.16.1.md
       - "1.16.0": releases/1.16.0.md

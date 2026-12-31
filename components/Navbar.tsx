@@ -4,7 +4,8 @@
 // bar at the bottom (thumb reach), which also gets the safe-area inset on iPhones.
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Plus, Compass, Home, Settings, LogOut, Map } from 'lucide-react'
+import { Plus, Home, Settings, LogOut, Map } from 'lucide-react'
+import Logo from '@/components/ui/Logo'
 import clsx from 'clsx'
 
 export async function signOut() {
@@ -26,13 +27,8 @@ export default function Navbar() {
     <>
       <header className="sticky top-0 z-40 border-b border-line bg-page/90 backdrop-blur-md pt-[env(safe-area-inset-top)]">
         <div className="max-w-7xl mx-auto px-4 h-14 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2.5 group">
-            <div className="w-7 h-7 rounded-lg bg-emerald-500 flex items-center justify-center shadow-lg shadow-emerald-500/30 group-hover:shadow-emerald-500/50 transition-shadow">
-              <Compass className="w-4 h-4 text-white" />
-            </div>
-            <span className="font-display text-lg font-semibold text-ink tracking-tight">
-              Trip by <span className="text-accent">JKBLabs</span>
-            </span>
+          <Link href="/" aria-label="Travel Planner — home">
+            <Logo />
           </Link>
 
           <nav aria-label="Main" className="hidden md:flex items-center gap-1">

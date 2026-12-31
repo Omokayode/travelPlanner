@@ -17,9 +17,11 @@ import { ConfirmHost } from '@/components/ui/Confirm'
 import { themeInitScript } from '@/lib/theme'
 
 export const metadata: Metadata = {
-  title: 'Trip by JKBLabs — Travel Planner',
-  description: 'Plan road trips, flights, and train journeys with detailed itineraries, maps, and cost tracking.',
-  icons: { icon: '/favicon.ico', apple: '/apple-touch-icon.png' },
+  title: 'Travel Planner',
+  applicationName: 'Travel Planner',
+  description: 'Plan road trips, flights and train journeys with itineraries, maps and costs — and keep where you have been.',
+  icons: { icon: [{ url: '/icon.svg', type: 'image/svg+xml' }, { url: '/favicon.ico', sizes: '32x32' }], apple: '/apple-touch-icon.png' },
+  appleWebApp: { title: 'Travel Planner', statusBarStyle: 'default' },
   manifest: '/site.webmanifest',
 }
 

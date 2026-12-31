@@ -3,7 +3,8 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { format, parseISO } from 'date-fns'
-import { Compass, Route, CalendarDays, BedDouble } from 'lucide-react'
+import { Route, CalendarDays, BedDouble } from 'lucide-react'
+import Logo from '@/components/ui/Logo'
 import prisma from '@/lib/db'
 import { toTrip, tripInclude } from '@/lib/server/store'
 import { toPublicTrip } from '@/lib/domain/share'
@@ -40,11 +41,8 @@ export default async function SharedTripPage({ params }: { params: { token: stri
     <div className="min-h-screen bg-page">
       <header className="border-b border-line bg-page/90 backdrop-blur-md">
         <div className="max-w-5xl mx-auto px-4 h-14 flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-lg bg-emerald-500 flex items-center justify-center">
-            <Compass className="w-4 h-4 text-white" />
-          </div>
-          <span className="font-display text-lg font-semibold text-ink">Shared trip</span>
-          <span className="ml-auto text-xs text-ink-3">read-only</span>
+          <Logo />
+          <span className="ml-auto text-xs text-ink-3">Shared trip · read-only</span>
         </div>
       </header>
 
@@ -97,7 +95,7 @@ export default async function SharedTripPage({ params }: { params: { token: stri
             </section>
           )}
         </div>
-        <p className="text-center text-xs text-ink-4 pb-6">Shared from Trip by JKBLabs. Costs, bookings and notes are not shown.</p>
+        <p className="text-center text-xs text-ink-4 pb-6">Shared from Travel Planner. Costs, bookings and notes are not shown.</p>
       </main>
     </div>
   )

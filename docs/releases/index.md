@@ -6,6 +6,7 @@ anything to do when upgrading (database changes run by themselves when the conta
 
 | Version | Date | Highlights |
 |---|---|---|
+| [1.18.0](1.18.0.md) | 2026-12-31 | Travel Planner: new name and icon; summary as a timeline; phone layouts polished |
 | [1.17.0](1.17.0.md) | 2026-12-31 | Finished trips open as a summary; country filter on Where I've been; parks under the US |
 | [1.16.1](1.16.1.md) | 2026-12-31 | Every state counts, grouped by country; dashboard country filter; visits for places from photos; photo scan in Settings |
 | [1.16.0](1.16.0.md) | 2026-12-31 | Homes and places from your photos count; states, countries and parks lists; miles driven; quiet days fold |

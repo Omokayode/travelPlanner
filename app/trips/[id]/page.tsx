@@ -277,14 +277,6 @@ export default function TripPage() {
       reportError(err, locked ? 'Could not lock the trip' : 'Could not unlock the trip')
     }
   }
-  const [lockHintHidden, setLockHintHidden] = useState(true)
-  useEffect(() => {
-    setLockHintHidden(typeof window !== 'undefined' && localStorage.getItem(`tp-lock-hint-${tripId}`) === 'no')
-  }, [tripId])
-  const hideLockHint = () => {
-    localStorage.setItem(`tp-lock-hint-${tripId}`, 'no')
-    setLockHintHidden(true)
-  }
 
   const handleDelete = async () => {
     const ok = await confirmDialog({
@@ -408,35 +400,17 @@ export default function TripPage() {
               <button type="button" onClick={() => setEditMode(null)} className="text-accent hover:underline text-xs font-medium">Done</button>
             </div>
           )}
-          {!locked && finished && !lockHintHidden && (
-            <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-sm text-ink-2">
-              <Lock className="w-4 h-4 text-accent shrink-0" />
-              <span className="flex-1">Trip finished — lock it? It opens as a clean view without edit buttons (you can still edit).</span>
-              <button type="button" onClick={() => { hideLockHint(); setLocked(true) }} className="tp-btn-primary py-1 px-3 text-xs">Lock</button>
-              <button type="button" onClick={hideLockHint} className="text-xs text-ink-3 hover:text-ink">Not now</button>
-            </div>
-          )}
-          <header className="flex items-start gap-3 mb-4">
-            <Link href="/" aria-label="All trips" className="mt-1 p-2 rounded-lg text-ink-3 hover:text-ink hover:bg-ink/5">
-              <ArrowLeft className="w-4 h-4" />
-            </Link>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 text-xs font-medium text-ink-3 uppercase tracking-wide">
-                <TypeIcon className="w-4 h-4 text-accent" /> {trip.type.replace('_', ' ')}
-              </div>
-              <TripTitle tripId={tripId} name={trip.name} onRenamed={() => load(true)} readOnly={viewOnly} />
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-3 mt-1">
-                <span className="flex items-center gap-1.5">
-                  <CalendarDays className="w-4 h-4" />
-                  {format(parseISO(trip.startDate), 'MMM d')} – {format(parseISO(trip.endDate), 'MMM d, yyyy')} · {days.length} days
-                </span>
-                {!viewOnly && (
-                  <button type="button" onClick={() => setEditingDates(true)} className="text-accent/80 hover:text-accent inline-flex items-center gap-1">
-                    <Edit2 className="w-3 h-3" /> Edit dates
-                  </button>
-                )}
-              </div>
-            </div>
+          {/* (finished trips open as a summary — the clean view — so no "lock it?" box any more) */}
+          <header className="mb-4">
+            {/* row 1: back, the kind of trip, and the actions — so the title below gets the full width */}
+            <div className="flex items-center gap-1 -ml-2">
+              <Link href="/" aria-label="All trips" className="p-2 rounded-lg text-ink-3 hover:text-ink hover:bg-ink/5">
+                <ArrowLeft className="w-4 h-4" />
+              </Link>
+              <span className="flex-1 min-w-0 flex items-center gap-1.5 text-xs font-medium text-ink-3 uppercase tracking-wide truncate">
+                <TypeIcon className="w-4 h-4 text-accent shrink-0" /> {trip.type.replace('_', ' ')}
+              </span>
+              <div className="flex items-center shrink-0">
             {!viewOnly && <PhotoCheck tripId={tripId} onApplied={() => load(true)} />}
             {!viewOnly && <ConfirmationPaste tripId={tripId} onSaved={() => load(true)} />}
             <ShareTrip tripId={tripId} token={trip.shareToken} />
@@ -456,23 +430,38 @@ export default function TripPage() {
                 <Trash2 className="w-4 h-4" />
               </button>
             )}
+              </div>
+            </div>
+            <TripTitle tripId={tripId} name={trip.name} onRenamed={() => load(true)} readOnly={viewOnly} />
+            <div className="flex items-center gap-2 text-sm text-ink-3 mt-1 min-w-0">
+              <CalendarDays className="w-4 h-4 shrink-0" />
+              <span className="truncate">
+                {format(parseISO(trip.startDate), trip.startDate.slice(0, 4) === trip.endDate.slice(0, 4) ? 'MMM d' : 'MMM d, yyyy')} – {format(parseISO(trip.endDate), trip.startDate.slice(0, 7) === trip.endDate.slice(0, 7) ? 'd, yyyy' : 'MMM d, yyyy')} · {days.length} {days.length === 1 ? 'day' : 'days'}
+              </span>
+              {!viewOnly && (
+                <button type="button" onClick={() => setEditingDates(true)} aria-label="Edit dates" title="Edit dates" className="p-1 rounded text-ink-4 hover:text-accent shrink-0">
+                  <Edit2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </header>
 
           {/* views on phones / tablets */}
-          <div role="tablist" className="lg:hidden flex gap-1 mb-4 p-1 bg-ink/5 rounded-xl max-w-full overflow-x-auto">
+          {/* phones: the sections fit the width — icons, with the chosen one named */}
+          <div role="tablist" className="lg:hidden flex gap-1 mb-4 p-1 bg-ink/5 rounded-xl">
             {VIEWS.map((v) => (
-              <button key={v.key} role="tab" aria-selected={view === v.key} type="button" onClick={() => setView(v.key)}
-                className={clsx('flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm whitespace-nowrap',
-                  view === v.key ? 'bg-card text-ink shadow-sm' : 'text-ink-3')}>
-                <v.icon className="w-4 h-4" /> {v.label}
+              <button key={v.key} role="tab" aria-selected={view === v.key} aria-label={v.label} type="button" onClick={() => setView(v.key)}
+                className={clsx('flex items-center justify-center gap-1.5 h-9 rounded-lg text-sm whitespace-nowrap min-w-0',
+                  view === v.key ? 'flex-[2] bg-card text-ink shadow-sm px-2' : 'flex-1 text-ink-3')}>
+                <v.icon className="w-4 h-4 shrink-0" /> {view === v.key && <span className="truncate">{v.label}</span>}
               </button>
             ))}
           </div>
 
           {view === 'itinerary' && (
             <>
-              {/* overview */}
-              <div className="flex flex-wrap gap-2 mb-2">
+              {/* overview (one line that scrolls sideways on phones) */}
+              <div className="flex gap-2 mb-2 overflow-x-auto sm:flex-wrap -mx-1 px-1 pb-1 no-scrollbar">
                 {[
                   { icon: Route, text: stats.drivenMiles ? `${formatMiles(stats.drivenMiles)} driven` : null },
                   { icon: Plane, text: stats.flownMiles ? `${formatMiles(stats.flownMiles)} flown` : null },
@@ -482,12 +471,12 @@ export default function TripPage() {
                 ]
                   .filter((s) => s.text)
                   .map((s) => (
-                    <span key={s.text} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-ink/5 text-xs text-ink-2">
+                    <span key={s.text} className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 px-2.5 py-1 rounded-full bg-ink/5 text-xs text-ink-2">
                       <s.icon className="w-3.5 h-3.5" /> {s.text}
                     </span>
                   ))}
                 {trip.vehicle && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-ink/5 text-xs text-ink-2">
+                  <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 px-2.5 py-1 rounded-full bg-ink/5 text-xs text-ink-2">
                     <Car className="w-3.5 h-3.5" /> {trip.vehicle.make} {trip.vehicle.model} · {trip.vehicle.fuelEfficiency} mpg
                   </span>
                 )}
@@ -510,7 +499,7 @@ export default function TripPage() {
               {summary && (
                 <>
                   {!wide && (
-                    <button type="button" onClick={() => setMapOpen(true)} className="relative block w-full h-[35vh] mb-3 rounded-xl overflow-hidden border border-line" aria-label="Open the map">
+                    <button type="button" onClick={() => setMapOpen(true)} className="relative block w-full h-[28vh] mb-3 rounded-xl overflow-hidden border border-line" aria-label="Open the map">
                       <span className="absolute inset-0 pointer-events-none">
                         <PlacesMap days={mapDays} lodgings={trip.lodgings} focusDays={summaryFocus} />
                       </span>

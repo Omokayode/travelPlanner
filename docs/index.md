@@ -1,4 +1,4 @@
-# Trip by JKBLabs
+# Travel Planner
 
 A self-hosted trip planner for road trips, flights and trains. A trip is made of days; each day is
 an ordered list of places — cities, sights, restaurants, hotels — and the app works out how you
@@ -6,7 +6,7 @@ get from one to the next: drives and walks are routed on the map, flights and tr
 entered. Around that sit fuel and toll costs, lodging, a packing list, a budget with expenses,
 weather, and photos from your own Immich.
 
-**Current version: [1.17.0](releases/1.17.0.md)** · [All release notes](releases/index.md) ·
+**Current version: [1.18.0](releases/1.18.0.md)** · [All release notes](releases/index.md) ·
 [Source on GitHub](https://github.com/Omokayode/travelPlanner)
 
 ## What it does
