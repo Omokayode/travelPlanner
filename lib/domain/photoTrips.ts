@@ -15,6 +15,7 @@
 import type { Coordinates } from '@/lib/types'
 import { haversineMiles } from './geo'
 import { airportPlaceName, nearestAirport } from './airports'
+import { majorCity } from './majorPlaces'
 
 export interface PhotoPoint {
   assetId: string
@@ -157,6 +158,39 @@ export interface PhotoCity {
   /** local time of the first and last photo there (citiesOfDay) */
   first?: string
   last?: string
+  /** a well-known place (lib/server/attractions): a place on the day, not a city visited */
+  attraction?: { name: string; category: string; pageId: number }
+  /** a real city (toMajorCities): its position is the city centre, so a nearby airport never replaces it */
+  major?: boolean
+  /** where the photos themselves were (before naming the place after the city around it) */
+  photoAt?: { lat: number; lng: number }
+}
+
+/**
+ * The day's photo places as real cities (lib/domain/majorPlaces majorCity): neighbourhoods and suburbs
+ * become the city around them, places with no city of 25,000+ nearby are dropped. Airports and
+ * attractions stay as they are. One entry per city, where you first were, photos added up.
+ */
+export function toMajorCities(cities: PhotoCity[]): PhotoCity[] {
+  const out: PhotoCity[] = []
+  for (const c of cities) {
+    if (c.airport || c.attraction) {
+      out.push(c)
+      continue
+    }
+    const m = majorCity(c)
+    if (!m) continue
+    const label = cityLabelOf(m.name, m.state)
+    const have = out.find((x) => !x.airport && !x.attraction && x.label === label)
+    if (have) {
+      have.photos += c.photos
+      if (c.first && (!have.first || c.first < have.first)) have.first = c.first
+      if (c.last && (!have.last || c.last > have.last)) have.last = c.last
+    } else {
+      out.push({ city: m.name, state: m.state, country: 'United States', label, lat: m.lat, lng: m.lng, photos: c.photos, sampleAssetId: c.sampleAssetId, first: c.first, last: c.last, major: true, photoAt: { lat: c.lat, lng: c.lng } })
+    }
+  }
+  return out
 }
 
 export interface PhotoRunDay {
@@ -284,19 +318,20 @@ function runEnd(edge: PhotoPoint, side: 'before' | 'after', points: PhotoPoint[]
   // more than 12 hours away and not far from home: you were home in between (e.g. a day trip the next day)
   const gap = side === 'before' ? hoursBetween(near.time, edge.time) : hoursBetween(edge.time, near.time)
   if (gap > HOME_GAP_HOURS && haversineMiles(home.coords, near) <= minMiles) return homeEnd(home, true)
-  const city = near.city?.trim()
+  const m = near.airport ? null : majorCity(near)
+  const city = m?.name ?? near.city?.trim()
   return {
     city: city || 'Start',
-    state: near.state?.trim() || undefined,
+    state: (m?.state ?? near.state?.trim()) || undefined,
     country: near.country?.trim() || undefined,
-    label: city ? cityLabelOf(city, near.state) : 'Start',
-    lat: near.lat,
-    lng: near.lng,
+    label: city ? cityLabelOf(city, m?.state ?? near.state) : 'Start',
+    lat: m?.lat ?? near.lat,
+    lng: m?.lng ?? near.lng,
     home: false,
     assumed: false,
     viaHome: haversineMiles(home.coords, near) <= minMiles,
     photoTime: near.time,
-    photoCity: city ? cityLabelOf(city, near.state) : undefined,
+    photoCity: near.city?.trim() ? cityLabelOf(near.city.trim(), near.state) : undefined,
   }
 }
 
@@ -331,7 +366,7 @@ export function snapAirports(days: PhotoRunDay[], flightMiles = 600): PhotoRunDa
     const ins: PhotoCity[] = []
     // each end that isn't an airport yet (it may already be one from the flight before)
     if (!dep.airport && !replace.has(key(seq[i - 1]))) {
-      const depAt = nearestAirport(dep, AT_AIRPORT_MILES)
+      const depAt = dep.major || dep.attraction ? null : nearestAirport(dep, AT_AIRPORT_MILES)
       if (depAt) replace.set(key(seq[i - 1]), airportCity(depAt, dep))
       else {
         const near = nearestAirport(dep, AIRPORT_SEARCH_MILES, 2)
@@ -339,7 +374,7 @@ export function snapAirports(days: PhotoRunDay[], flightMiles = 600): PhotoRunDa
       }
     }
     if (!arr.airport) {
-      const arrAt = nearestAirport(arr, AT_AIRPORT_MILES)
+      const arrAt = arr.major || arr.attraction ? null : nearestAirport(arr, AT_AIRPORT_MILES)
       if (arrAt) replace.set(key(seq[i]), airportCity(arrAt, arr))
       else {
         const near = nearestAirport(arr, AIRPORT_SEARCH_MILES, 2)
@@ -356,14 +391,18 @@ export function snapAirports(days: PhotoRunDay[], flightMiles = 600): PhotoRunDa
     })
     // the same place twice in a row (e.g. two photos at the airport) → once; a town right next to the
     // airport just before/after it (Schiller Park after O'Hare) is the airport too
-    const nextTo = (c: PhotoCity, x?: PhotoCity) => !!x?.airport && !c.airport && haversineMiles(c, x) <= AT_AIRPORT_MILES
+    // judged by where the photos were taken (a town by O'Hare named after a nearby city is still O'Hare);
+    // only a few photos within 3 miles — a real visit to a downtown near its airport stays
+    const nextTo = (c: PhotoCity, x?: PhotoCity) =>
+      !!x?.airport && !c.airport && !c.attraction && c.photos <= 10 && haversineMiles(c.photoAt ?? c, x) <= (c.photoAt ? 3 : AT_AIRPORT_MILES)
+    const same = (a: PhotoCity, b: PhotoCity) => a.label.toLowerCase() === b.label.toLowerCase() || (!!a.airport && a.airport.iata === b.airport?.iata)
     let folded = cities
     for (let changed = true; changed; ) {
       const next = folded.filter((c, i) => !nextTo(c, folded[i - 1]) && !nextTo(c, folded[i + 1]))
       changed = next.length < folded.length
       folded = next
     }
-    return { ...d, cities: folded.filter((c, i) => i === 0 || c.label.toLowerCase() !== folded[i - 1].label.toLowerCase()) }
+    return { ...d, cities: folded.filter((c, i) => i === 0 || !same(c, folded[i - 1])) }
   })
 }
 
@@ -419,7 +458,7 @@ export function routeForDates(points: PhotoPoint[], home: Home, start: string, e
     .filter((x) => x.miles > dayMiles)
   if (!inDays.length) return null
   const days: PhotoRunDay[] = []
-  for (let d = start; d <= end; d = addDays(d, 1)) days.push({ date: d, cities: citiesOfDay(inDays.filter((x) => x.p.date === d).map((x) => x.p)) })
+  for (let d = start; d <= end; d = addDays(d, 1)) days.push({ date: d, cities: toMajorCities(citiesOfDay(inDays.filter((x) => x.p.date === d).map((x) => x.p))) })
   const ordered = inDays.map((x) => x.p).sort((a, b) => a.time.localeCompare(b.time))
   const from = runEnd(ordered[0], 'before', all, home, minMiles)
   const to = runEnd(ordered[ordered.length - 1], 'after', all, home, minMiles)

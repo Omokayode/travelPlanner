@@ -19,6 +19,7 @@ interface City {
   photos: number
   transit?: boolean
   airport?: { iata: string; name: string }
+  attraction?: { name: string; category: string; pageId: number }
 }
 interface End {
   label: string
@@ -73,7 +74,7 @@ export default function FromPhotos({ onCancel }: { onCancel: () => void }) {
           {
             name: name.trim() || 'My trip',
             sampleAssetId: route.sampleAssetId,
-            days: route.days.map((d) => ({ date: d.date, cities: d.cities.map(({ city, state, country, lat, lng, transit, airport }) => ({ city, state, country, lat, lng, transit, airport })) })),
+            days: route.days.map((d) => ({ date: d.date, cities: d.cities.map(({ city, state, country, lat, lng, transit, airport, attraction }) => ({ city, state, country, lat, lng, transit, airport, attraction })) })),
           },
         ],
       })

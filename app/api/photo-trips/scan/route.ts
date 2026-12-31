@@ -13,6 +13,7 @@ import { dateSchema } from '@/lib/schemas'
 import { getImmichConfig, immichErrorMessage } from '@/lib/immich'
 import { ndjsonResponse } from '@/lib/server/ndjson'
 import { homePosition, ownPhotos, photoPoints } from '@/lib/server/photoTrips'
+import { addAttractions } from '@/lib/server/attractions'
 import { isoDate } from '@/lib/server/store'
 import { addDays, findRuns } from '@/lib/domain/photoTrips'
 
@@ -54,6 +55,11 @@ export const POST = handler(async (req: NextRequest) => {
       const runs = findRuns(own.points, home, trips.map((t) => ({ start: isoDate(t.startDate), end: isoDate(t.endDate) })), { minMiles: minMiles ?? 200 })
         // the 2 extra days each side are only for where a trip started/ended
         .filter((r) => r.end >= from && r.start <= to)
+      progress('Looking for well-known places in your photos…')
+      for (const r of runs) {
+        const withSights = await addAttractions({ start: r.start, end: r.end, from: r.from, to: r.to, days: r.days, photos: r.photos, sampleAssetId: r.sampleAssetId, maxMiles: r.maxMiles }, own.points, home, 4)
+        r.days = withSights.days
+      }
       const inRange = (d: string) => d >= from && d <= to
       return { photos: own.points.filter((p) => inRange(p.date)).length, source: own.source, runs }
     },

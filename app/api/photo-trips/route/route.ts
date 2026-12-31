@@ -9,6 +9,7 @@ import { dateSchema } from '@/lib/schemas'
 import { getImmichConfig, immichErrorMessage } from '@/lib/immich'
 import { ndjsonResponse } from '@/lib/server/ndjson'
 import { homePosition, ownPhotos, photoPoints } from '@/lib/server/photoTrips'
+import { addAttractions } from '@/lib/server/attractions'
 import { addDays, routeForDates } from '@/lib/domain/photoTrips'
 
 export const dynamic = 'force-dynamic'
@@ -32,7 +33,9 @@ export const POST = handler(async (req: NextRequest) => {
         const points = await photoPoints(cfg, addDays(from, -2), addDays(to, 2), (n) => progress(`Reading photos… ${n.toLocaleString()} with a location`))
         progress('Keeping your own photos…')
         const own = await ownPhotos(cfg, points, addDays(from, -2), addDays(to, 2))
-        return { source: own.source, route: routeForDates(own.points, home, from, to) }
+        const base = routeForDates(own.points, home, from, to)
+        progress('Looking for well-known places in your photos…')
+        return { source: own.source, route: base ? await addAttractions(base, own.points, home) : null }
       } catch (err) {
         throw new Error(immichErrorMessage(err))
       }

@@ -19,9 +19,11 @@ const CHECKS: [RegExp, PlaceCategory][] = [
   [/art installation|sculpture|statue|mural|public art/, 'attraction'],
 ]
 
-export function wikiKind(title: string, description = ''): PlaceCategory | null {
+export function wikiKind(title: string, description = '', opts: { campus?: boolean } = {}): PlaceCategory | null {
   const d = description.toLowerCase()
   const t = title.toLowerCase()
+  // a university campus is a sight when photos say you were there (lib/server/attractions)
+  if (opts.campus && /university/.test(d) && !/school of|department|faculty|college of/.test(d)) return 'attraction'
   // historic churches/chapels/cathedrals are sights even though "church" is skipped otherwise
   const sacredSight = /historic church|chapel|cathedral|basilica|mission/.test(d) || /chapel|cathedral|basilica|mission/.test(t)
   if (!sacredSight && (SKIP.test(d) || (!d && SKIP.test(t)))) return null

@@ -25,6 +25,12 @@ weather, and photos from your own Immich.
 - **Share** a read-only page with family (no costs, bookings or notes).
 - Light and dark themes, a world map of every trip, a day-by-day timeline.
 
+## Data
+
+Maps and places from OpenStreetMap contributors and Wikipedia; US cities from
+[GeoNames](https://www.geonames.org/) (CC BY 4.0); airports from [OurAirports](https://ourairports.com/data/)
+(public domain).
+
 ## Running it
 
 See the [README](https://github.com/Omokayode/travelPlanner#readme) for Docker, local development

@@ -20,6 +20,7 @@ interface City {
   photos: number
   transit?: boolean
   airport?: { iata: string; name: string }
+  attraction?: { name: string; category: string; pageId: number }
 }
 interface End {
   label: string
@@ -103,7 +104,7 @@ export default function PhotoTripFinder({ onCreated }: { onCreated: () => void }
         trips: chosen.map((x) => ({
           name: (names[x.start] || x.name).trim() || x.name,
           sampleAssetId: x.sampleAssetId,
-          days: x.days.map((d) => ({ date: d.date, cities: d.cities.map(({ city, state, country, lat, lng, transit, airport }) => ({ city, state, country, lat, lng, transit, airport })) })),
+          days: x.days.map((d) => ({ date: d.date, cities: d.cities.map(({ city, state, country, lat, lng, transit, airport, attraction }) => ({ city, state, country, lat, lng, transit, airport, attraction })) })),
         })),
       })
       toast.info(`${r.created.length} trip${r.created.length === 1 ? '' : 's'} created from photos`)

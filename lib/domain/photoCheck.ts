@@ -199,7 +199,14 @@ export function checkTrip(days: TripDay[], route: PhotoRoute | null, opts: Check
     for (const rd of route.days) {
       const day = sorted.find((d) => d.date === rd.date)
       if (!day) continue
-      for (const c of areasOf(rd.cities.filter((x) => !x.airport && x.photos > 0))) {
+      // well-known places your photos were taken at (lib/server/attractions)
+      for (const c of rd.cities.filter((x) => x.attraction)) {
+        if (allPlaces.some((p) => p.name.toLowerCase() === c.label.toLowerCase() || near(coordsOf(p), c, 0.5))) continue
+        const before = rd.cities.filter((x) => x.first && c.first && x.first < c.first).reverse()
+        const after = before.map((x) => day.places.find((p) => labelOf(p) === x.label.toLowerCase() || near(coordsOf(p), x))).find(Boolean)
+        adds.push({ id: `add:${day.dayNumber}:${c.label}`, kind: 'add-place', text: `Add ${c.label} (sight) — ${c.photos} photos there`, dayNumber: day.dayNumber, afterPlaceId: after?.id ?? null, city: c })
+      }
+      for (const c of areasOf(rd.cities.filter((x) => !x.airport && !x.attraction && x.photos > 0))) {
         const stayed = (minutes(c) >= AREA_MIN_MINUTES && c.photos >= AREA_MIN_PHOTOS) || c.photos >= AREA_MANY_PHOTOS
         if (!stayed) continue // passing through: a rest stop, photos from the road
         // mostly photos at an airport: travel, not a destination

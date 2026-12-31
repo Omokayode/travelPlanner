@@ -213,6 +213,8 @@ way and no longer used for the live server.
 
 ## Known limitations
 
-- Without a Google key, tolls are a rough estimate (about $0.04/mile, marked "est.").
+- Without a Google key, tolls are a regional estimate (rates in Settings, marked "est.").
+- Photos name places by the US cities in `lib/data/usCities.json` (GeoNames, CC BY 4.0) and US airports in
+  `lib/data/usAirports.json` (OurAirports, public domain).
 - The public OSRM and Overpass servers are rate-limited; if suggestions come back empty, try again.
 - One shared password, no per-person accounts.

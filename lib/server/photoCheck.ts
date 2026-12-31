@@ -11,6 +11,7 @@ import { AIRPORTS, airportPlaceName } from '@/lib/domain/airports'
 import { airportVisits, checkTrip, extendDates, type Suggestion } from '@/lib/domain/photoCheck'
 import { addDays, routeForDates, type PhotoCity } from '@/lib/domain/photoTrips'
 import { homePosition, ownPhotos, photoPoints, type PhotoSource } from '@/lib/server/photoTrips'
+import { addAttractions } from '@/lib/server/attractions'
 import { dayInclude, dbDate, isoDate, recomputeVisitedCities, replaceDayPlaces, toDay } from '@/lib/server/store'
 import { planTravel } from '@/lib/server/travel'
 import { placeSchema, type PlaceInput } from '@/lib/schemas'
@@ -42,7 +43,9 @@ export async function photoCheck(tripId: string, onProgress?: (msg: string) => v
   const points = await photoPoints(cfg, addDays(start, -3), addDays(end, 3))
   onProgress?.('Keeping your own photos…')
   const own = await ownPhotos(cfg, points, addDays(start, -3), addDays(end, 3))
-  const route = routeForDates(own.points, home, start, end)
+  const base = routeForDates(own.points, home, start, end)
+  onProgress?.('Looking for well-known places in your photos…')
+  const route = base ? await addAttractions(base, own.points, home) : null
   const extend = extendDates(own.points, home, start, end)
   const suggestions = checkTrip(days, route, { extend, home: home.coords, visits: airportVisits(own.points) })
   return { source: own.source, photos: own.points.filter((p) => p.date >= start && p.date <= end).length, suggestions }
@@ -54,10 +57,12 @@ function placeFor(c: PhotoCity, visited: boolean, travel?: PlaceInput['travel'])
   return placeSchema.parse({
     id: randomUUID(),
     name: c.city,
-    category: c.airport ? 'airport' : 'city',
+    category: c.airport ? 'airport' : c.attraction ? c.attraction.category : 'city',
     location: c.airport
       ? { name: `${c.airport.name} (${c.airport.iata})`, state: c.state ?? undefined, country: c.country ?? undefined, coords }
-      : { name: c.city, city: c.city, state: c.state ?? undefined, country: c.country ?? undefined, coords },
+      : c.attraction
+        ? { name: c.attraction.name, coords }
+        : { name: c.city, city: c.city, state: c.state ?? undefined, country: c.country ?? undefined, coords },
     travel,
     visited,
     notes: 'Added from photos',

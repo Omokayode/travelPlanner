@@ -122,6 +122,15 @@ describe('only places you spent time in', () => {
     ]
     const r = routeForDates(photos, HOME, '2026-06-08', '2026-06-09')
     const add = checkTrip(TRIP, r, { home: HOME.coords }).filter((x) => x.kind === 'add-place')
-    expect(add.map((x) => x.text)).toEqual(['Add Campbell, California — 5 photos there'])
+    expect(add.map((x) => x.text)).toEqual(['Add San Jose, California — 5 photos there']) // Campbell, Cupertino → San Jose
+  })
+})
+
+describe('real cities, not neighbourhoods', () => {
+  it('suburbs become the big city, a sizeable city stays, villages are dropped, downtown stays next to its airport', async () => {
+    const { toMajorCities } = await import('./photoTrips')
+    const c = (city: string, lat: number, lng: number) => ({ city, label: city, lat, lng, photos: 3, sampleAssetId: 'x' })
+    const out = toMajorCities([c('Tangelo Park', 28.45, -81.45), c('Doctor Phillips', 28.45, -81.49), c('Palo Alto', 37.44, -122.14), c('Greeley Hill', 37.75, -120.11), c('Dallas', 32.78, -96.8)])
+    expect(out.map((x) => [x.city, x.photos])).toEqual([['Orlando', 6], ['Palo Alto', 3], ['Dallas', 3]])
   })
 })
