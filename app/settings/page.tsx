@@ -21,7 +21,6 @@ interface AppSettings {
   immichAlbumId?: string | null
   photoAlbum?: string | null
   photoRules?: PhotoRule[] | null
-  stateCountries?: string[]
   immichKeySet?: boolean
   immichFromEnv?: boolean
   immichUrlFromEnv?: boolean
@@ -160,7 +159,7 @@ export default function SettingsPage() {
 
         <HomesSettings homes={settings.homes ?? []} immich={!!settings.immichConfigured} onSave={(homes) => save({ homes })} />
 
-        <BeenSettings stateCountries={settings.stateCountries ?? ['United States']} immich={!!settings.immichConfigured} onSave={(stateCountries) => save({ stateCountries })} />
+        <BeenSettings immich={!!settings.immichConfigured} />
 
         <AiSettings onSave={(patch) => save(patch)} />
 

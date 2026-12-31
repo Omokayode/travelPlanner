@@ -87,7 +87,7 @@ function CityLayer({ places, show }: { places: MapPlace[]; show: boolean }) {
     const top = new Set([...places].sort((a, b) => b.visits - a.visits || b.days - a.days).slice(0, TOP_LABELS))
     const group = L.layerGroup()
     const markers = places.map((p) => {
-      const m = L.marker([p.lat, p.lng], { icon: cityIcon({ name: p.name, count: p.visits, size: Math.min(16, 9 + p.visits), labelled: top.has(p) || map.getZoom() >= LABEL_ZOOM }), title: p.name, riseOnHover: true })
+      const m = L.marker([p.lat, p.lng], { icon: cityIcon({ name: p.name, count: p.visits || undefined, size: Math.min(16, 9 + p.visits), labelled: top.has(p) || map.getZoom() >= LABEL_ZOOM }), title: p.name, riseOnHover: true })
       m.bindPopup(
         `<div style="min-width:160px"><strong>${esc(p.name)}</strong>${p.state ? `, ${esc(p.state)}` : ''}<br>` +
           (p.home ? '<span>🏠 lived here</span><br>' : '') +
@@ -107,7 +107,7 @@ function CityLayer({ places, show }: { places: MapPlace[]; show: boolean }) {
       const all = map.getZoom() >= LABEL_ZOOM
       if (all === labelledAll) return
       labelledAll = all
-      for (const { m, p } of markers) m.setIcon(cityIcon({ name: p.name, count: p.visits, size: Math.min(16, 9 + p.visits), labelled: all || top.has(p) }))
+      for (const { m, p } of markers) m.setIcon(cityIcon({ name: p.name, count: p.visits || undefined, size: Math.min(16, 9 + p.visits), labelled: all || top.has(p) }))
     }
     map.on('zoomend', onZoom)
     map.addLayer(group)

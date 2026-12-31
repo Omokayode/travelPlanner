@@ -140,7 +140,7 @@ export default function TripCard({ trip, stats, status, autoCover, onDelete }: T
             {states.length > 6 && <span className="text-[11px] text-ink-3">+{states.length - 6}</span>}
             <span className="text-xs text-ink-3 ml-1">
               {stats.citiesCount > 0 ? `${stats.citiesCount} ${stats.citiesCount === 1 ? 'city' : 'cities'}` : 'No cities yet'}
-              {stats.totalMiles > 0 ? ` · ${stats.totalMiles.toLocaleString()} mi` : ''}
+              {stats.drivenMiles > 0 ? ` · ${stats.drivenMiles.toLocaleString()} mi driven` : ''}
             </span>
           </div>
           {status.kind === 'ongoing' && stats.totalDays > 0 && (

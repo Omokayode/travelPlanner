@@ -38,6 +38,15 @@ describe('mergePlaces', () => {
     mergePlaces(m, [{ date: '2025-01-02', places: [{ ...denver, photos: 3 }] }, { date: '2026-07-01', places: [{ ...denver, photos: 6 }] }])
     expect(m.get(denver.key)).toMatchObject({ days: 3, photos: 13, firstDate: '2025-01-02', lastDate: '2026-07-01' })
   })
+  it('visits: one stay is one visit; back after more than a month is another (1.16.1)', () => {
+    const m = new Map<string, PlaceAgg>()
+    const p = { key: 'city:x', kind: 'city' as const, name: 'X', lat: 1, lng: 1, photos: 3 }
+    const days = ['2025-12-20', '2025-12-22', '2026-01-10', '2026-03-15', '2026-03-16'].map((date) => ({ date, places: [p] }))
+    mergePlaces(m, days.slice(0, 3)) // a stay across New Year (gaps of 2 and 19 days): 1 visit
+    expect(m.get('city:x')?.visits).toBe(1)
+    mergePlaces(m, days.slice(3)) // the next scan (Update): back after 64 days → 2
+    expect(m.get('city:x')).toMatchObject({ visits: 2, days: 5 })
+  })
 })
 
 describe('scanRange', () => {
@@ -63,8 +72,9 @@ describe('quiet days', () => {
     expect(q.kind === 'quiet' && quietRange(q.days)).toBe('May 2 – May 4')
   })
   it('states label', () => {
-    expect(statesLabel(12, ['United States'])).toBe('US states')
-    expect(statesLabel(1, ['United States'])).toBe('US state')
-    expect(statesLabel(12, ['United States', 'Canada'])).toBe('states')
+    expect(statesLabel(12, 'United States')).toBe('US states')
+    expect(statesLabel(1, 'United States')).toBe('US state')
+    expect(statesLabel(12, '')).toBe('states')
+    expect(statesLabel(3, 'Nigeria')).toBe('states')
   })
 })

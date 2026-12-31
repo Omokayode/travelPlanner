@@ -6,7 +6,7 @@ get from one to the next: drives and walks are routed on the map, flights and tr
 entered. Around that sit fuel and toll costs, lodging, a packing list, a budget with expenses,
 weather, and photos from your own Immich.
 
-**Current version: [1.16.0](releases/1.16.0.md)** · [All release notes](releases/index.md) ·
+**Current version: [1.16.1](releases/1.16.1.md)** · [All release notes](releases/index.md) ·
 [Source on GitHub](https://github.com/Omokayode/travelPlanner)
 
 ## What it does

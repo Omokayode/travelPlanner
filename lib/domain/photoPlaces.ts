@@ -24,12 +24,18 @@ export interface PlaceAgg {
   parkKind?: 'park' | 'monument'
   /** days with MIN_PLACE_PHOTOS+ photos there */
   days: number
+  /** separate visits: a new one after more than VISIT_GAP_DAYS without a day there */
+  visits: number
   photos: number
   firstDate: string
   lastDate: string
 }
 
-type DayPlace = Omit<PlaceAgg, 'days' | 'firstDate' | 'lastDate'>
+type DayPlace = Omit<PlaceAgg, 'days' | 'visits' | 'firstDate' | 'lastDate'>
+
+/** More days than this without a day at a place = the next day there is a new visit. */
+export const VISIT_GAP_DAYS = 31
+const gapDays = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000)
 
 export const cityKey = (name: string, state?: string, country?: string) => `city:${[name, state ?? '', region({ state, country }).country ?? ''].join('|').toLowerCase()}`
 export const parkKey = (code: string) => `park:${code}`
@@ -71,9 +77,11 @@ export function mergePlaces(into: Map<string, PlaceAgg>, days: { date: string; p
     for (const p of places) {
       const was = into.get(p.key)
       if (!was) {
-        into.set(p.key, { ...p, days: 1, firstDate: date, lastDate: date })
+        into.set(p.key, { ...p, days: 1, visits: 1, firstDate: date, lastDate: date })
         continue
       }
+      // scans read days oldest first, so lastDate is the day before this one at that place
+      if (gapDays(was.lastDate, date) > VISIT_GAP_DAYS || was.visits < 1) was.visits += 1
       was.days += 1
       was.photos += p.photos
       if (date < was.firstDate) was.firstDate = date

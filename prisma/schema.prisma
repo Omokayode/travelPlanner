@@ -98,7 +98,7 @@ model AppSettings {
   photoRules      Json?
   /// places from the photo library (PhotoPlace) are scanned up to this day (YYYY-MM-DD); null = never
   photoPlacesScannedTo String?
-  /// countries whose states count in "states" (Where I've been, dashboard); null = ["United States"]
+  /// unused since 1.16.1 (the dashboard has its own country filter); kept so no data is dropped
   stateCountries  Json?
   /// default flight ticket {base, perMile} in dollars (lib/domain/fares.ts); null = built-in
   flightFare      Json?
@@ -399,6 +399,8 @@ model PhotoPlace {
   parkKind  String?
   /// days with 3+ of your photos there
   days      Int
+  /// separate visits: a new one after more than a month without a day there
+  visits    Int      @default(0)
   photos    Int
   firstDate DateTime @db.Date
   lastDate  DateTime @db.Date
