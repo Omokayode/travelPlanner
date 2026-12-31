@@ -145,12 +145,14 @@ export function toLodging(l: LodgingRow): Lodging {
 
 /** A trip as the browser expects it. */
 export function toTrip(t: TripRow) {
-  const { days, lodgings, startDate, endDate, totalBudget, ...rest } = t
+  const { days, lodgings, startDate, endDate, totalBudget, odometerStart, odometerEnd, ...rest } = t
   return {
     ...rest,
     startDate: isoDate(startDate),
     endDate: isoDate(endDate),
     totalBudget: num(totalBudget) ?? null,
+    odometerStart: num(odometerStart) ?? null,
+    odometerEnd: num(odometerEnd) ?? null,
     days: days.map(toDay),
     lodgings: lodgings.map(toLodging),
   }
@@ -171,6 +173,10 @@ export function toExpense(e: ExpenseRow): Expense {
     notes: e.notes ?? undefined,
     receipt: e.receiptFile || e.receipt ? receiptUrl(e.tripId, e.id) : null,
     paymentMethod: e.paymentMethod,
+    paidBy: e.paidBy,
+    gallons: num(e.gallons) ?? null,
+    pricePerGallon: num(e.pricePerGallon) ?? null,
+    odometer: num(e.odometer) ?? null,
   }
 }
 

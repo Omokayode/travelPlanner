@@ -11,7 +11,7 @@ lodging, a packing list, a budget with expenses, weather and photos from Immich.
 
 - Trips made of days, legs (drive, flight, train…) and stops; fuel and toll prices (real tolls
   with a Google key); lodging with hotel suggestions,
-  packing list, budget and expenses with receipt photos; weather; photos from Immich.
+  packing list, budget and expenses with receipt photos, a trip log (fuel stops, MPG, who paid); weather; photos from Immich.
 - Dashboard with cover photos and trip status; a **world map** of every trip (`/map`) with places
   visited, states and countries; a day-by-day **timeline**.
 - **Light and dark** themes (follows the device, or Settings → Appearance).

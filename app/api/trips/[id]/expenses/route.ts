@@ -32,6 +32,10 @@ export const POST = handler(async (req: NextRequest, { params }: Ctx) => {
         notes: body.notes ?? null,
         receiptFile,
         paymentMethod: body.paymentMethod ?? null,
+        paidBy: body.paidBy || null,
+        gallons: body.gallons ?? null,
+        pricePerGallon: body.pricePerGallon ?? null,
+        odometer: body.odometer ?? null,
       },
     })
     return NextResponse.json(toExpense(expense))
